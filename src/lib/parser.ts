@@ -19,7 +19,7 @@ export function parseBeadGroup(
   if (!Number.isSafeInteger(beadNumber) || beadNumber <= 0) {
     return {
       ok: false,
-      error: "Must be a positive number of beads in the group",
+      error: "Must be a safe positive number of beads in the group",
     };
   }
   const beadColor = match[2];
