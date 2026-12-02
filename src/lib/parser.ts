@@ -1,7 +1,11 @@
-import type { BeadGroup } from "../types/pattern";
+import type { BeadGroup, PatternRow } from "../types/pattern";
 
 type ParseBeadResult =
   | { ok: true; group: BeadGroup }
+  | { ok: false; error: string };
+
+type ParseRowResult =
+  | { ok: true; row: PatternRow }
   | { ok: false; error: string };
 
 export function parseBeadGroup(
@@ -27,4 +31,33 @@ export function parseBeadGroup(
     ok: true,
     group: { id: groupId, count: beadNumber, color: beadColor },
   };
+}
+
+export function parsePatternRow(
+  groupStrings: string[],
+  rowNumber: number,
+): ParseRowResult {
+  if (!groupStrings) {
+    return {
+      ok: false,
+      error: "Row must contain a safe positive number of groups",
+    };
+  }
+  const parsedGroups: BeadGroup[] = [];
+  for (let i = 0; i < groupStrings.length; i++) {
+    const id = `r${rowNumber}-g${i + 1}`;
+    const parsedGroup = parseBeadGroup(groupStrings[i], id);
+
+    if (!parsedGroup.ok) {
+      return {
+        ok: false,
+        error: `Failed to parse group ${i + 1} in row ${rowNumber}: ${parsedGroup.error}`,
+      };
+    }
+
+    parsedGroups.push(parsedGroup.group);
+  }
+
+  const row = { number: rowNumber, groups: parsedGroups };
+  return { ok: true, row };
 }

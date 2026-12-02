@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { parseBeadGroup } from "./parser";
+import { parseBeadGroup, parsePatternRow } from "./parser";
 
 test("parses a valid bead group", () => {
   const result = parseBeadGroup("12C", "g1");
