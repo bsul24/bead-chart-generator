@@ -1,0 +1,47 @@
+# Bead Crochet
+
+The designer is preparing bead-crochet patterns for future sale. Generated materials go into the guides she prepares in Canva.
+
+## Language
+
+**Pattern**
+A named bead-crochet design with ordered **Crochet Rows** and any accompanying design details.
+
+**Worksheet**
+A formatted document the designer provides to customers for a bead-crochet pattern.
+
+**Crochet Row**
+One numbered row of bead instructions. Bead-n-String labels each crochet row “Section.”
+
+**Bead Group**
+One quantity-and-letter instruction within a **Crochet Row**, such as `12C` for twelve beads of color C. Adjacent groups can have the same letter.
+
+**Bead Letter**
+A letter identifying one bead color throughout a pattern. Every **Bead Group** with that letter shares its fill color.
+
+**Swatch**
+The fill color assigned to a **Bead Letter** throughout a **Pattern**.
+
+**Outline**
+An optional colored border applied to an individual **Bead Group** in a **Stringing Chart**.
+
+**Stringing Section**
+A batch of consecutive **Crochet Rows** that the customer pre-strings together before crocheting that part of the pattern.
+
+**Stringing Chart**
+The ordered, labeled **Bead Groups** for a **Stringing Section**.
+
+**Chart Preview**
+The interactive on-screen representation of a **Stringing Chart**.
+
+**Visual Preview**
+A full-pattern view with one cell per bead and blank cells showing skipped stitch positions where needed.
+
+**Indicator Bead**
+A bead that precedes a **Skipped Stitch** and cues the crocheter to work a decrease. It is usually a different color from the surrounding beads.
+
+**Indicator Bead Group**
+A **Bead Group** of exactly two or six beads whose letter matches the pattern’s designated indicator bead letter. The **Stringing Chart** labels these groups `IB` and retains their count and fill color.
+
+**Skipped Stitch**
+A stitch skipped near the end of the pattern to help the bottom of the bag taper.
