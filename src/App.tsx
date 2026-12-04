@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { parsePattern } from "./lib/parser";
+import { defaultSectionSettings, deriveStringingSections, getRowsPerSectionError } from "./lib/stringing-sections";
+import StringingChart from "./StringingChart";
 import type { Pattern } from "./types/pattern";
 import "./App.css";
 
@@ -7,7 +9,11 @@ function App() {
   const [source, setSource] = useState("");
   const [lastImport, setLastImport] = useState<{ source: string; pattern: Pattern }>();
   const [error, setError] = useState<string>();
+  const [sectionSettings, setSectionSettings] = useState(defaultSectionSettings);
+  const [rowsPerSectionInput, setRowsPerSectionInput] = useState(String(defaultSectionSettings.rowsPerSection));
+  const [sectionSizeError, setSectionSizeError] = useState<string>();
   const pattern = lastImport?.pattern;
+  const grouping = pattern && deriveStringingSections(pattern.rows, sectionSettings);
   const hasPendingSource = lastImport && source !== lastImport.source;
 
   function importPattern(event: FormEvent<HTMLFormElement>) {
@@ -19,6 +25,17 @@ function App() {
     }
     setLastImport({ source, pattern: result.pattern });
     setError(undefined);
+  }
+
+  function changeRowsPerSection(value: string) {
+    setRowsPerSectionInput(value);
+    const digits = value.trim().match(/^\d+$/)?.[0];
+    const rowsPerSection = Number(digits);
+    const error = getRowsPerSectionError(rowsPerSection);
+    setSectionSizeError(error);
+    if (!error) {
+      setSectionSettings((settings) => ({ ...settings, rowsPerSection }));
+    }
   }
 
   return (
@@ -59,22 +76,64 @@ function App() {
           {pattern && (
             <>
               <h3 className="pattern-name">{pattern.name}</h3>
-              <ol className="crochet-rows" aria-label="Crochet Rows" role="list">
-                {pattern.rows.map((row) => (
-                  <li key={row.number} className="crochet-row">
-                    <span className="row-label">Row {row.number}</span>
-                    <ul className="bead-groups" aria-label={`Bead Groups for Row ${row.number}`} role="list">
-                      {row.groups.map((group) => (
-                        <li key={group.id}>{group.count}{group.color}</li>
-                      ))}
-                    </ul>
-                  </li>
-                ))}
-              </ol>
+              <details>
+                <summary>Imported Crochet Rows</summary>
+                <ol className="crochet-rows" aria-label="Crochet Rows" role="list">
+                  {pattern.rows.map((row) => (
+                    <li key={row.number} className="crochet-row">
+                      <span className="row-label">Row {row.number}</span>
+                      <ul className="bead-groups" aria-label={`Bead Groups for Row ${row.number}`} role="list">
+                        {row.groups.map((group) => (
+                          <li key={group.id}>{group.count}{group.color}</li>
+                        ))}
+                      </ul>
+                    </li>
+                  ))}
+                </ol>
+              </details>
             </>
           )}
         </section>
       </div>
+      {grouping?.ok && (
+        <section className="import-panel chart-panel" aria-labelledby="preview-heading">
+          <h2 id="preview-heading">Chart Previews</h2>
+          {hasPendingSource && (
+            <p className="pending-source">These charts show the last successfully imported Pattern.</p>
+          )}
+          <div className="section-settings">
+            <div className="section-size">
+              <label htmlFor="rows-per-section">Crochet Rows per Stringing Section</label>
+              <input
+                id="rows-per-section"
+                type="text"
+                inputMode="numeric"
+                value={rowsPerSectionInput}
+                aria-invalid={sectionSizeError ? true : undefined}
+                aria-describedby={sectionSizeError ? "section-size-error" : undefined}
+                onChange={(event) => changeRowsPerSection(event.currentTarget.value)}
+              />
+            </div>
+            <label className="merge-section">
+              <input
+                type="checkbox"
+                checked={sectionSettings.mergeFinalPartialSection}
+                onChange={(event) => {
+                  const mergeFinalPartialSection = event.currentTarget.checked;
+                  setSectionSettings((settings) => ({ ...settings, mergeFinalPartialSection }));
+                }}
+              />
+              Merge final partial section
+            </label>
+          </div>
+          {sectionSizeError && (
+            <p className="import-error" id="section-size-error" role="alert">
+              {sectionSizeError} Using the last valid setting of {sectionSettings.rowsPerSection}.
+            </p>
+          )}
+          {grouping.sections.map((section) => <StringingChart key={section.number} section={section} />)}
+        </section>
+      )}
     </main>
   );
 }
