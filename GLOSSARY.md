@@ -34,6 +34,9 @@ The ordered, labeled **Bead Groups** for a **Stringing Section**.
 **Chart Preview**
 The interactive on-screen representation of a **Stringing Chart**.
 
+**Chart Layout Settings**
+The shared presentation settings for all **Stringing Charts** in a **Pattern**.
+
 **Visual Preview**
 A full-pattern view with one cell per bead and blank cells showing skipped stitch positions where needed.
 
