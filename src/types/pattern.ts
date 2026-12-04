@@ -10,10 +10,10 @@ export type PatternRow = {
 };
 
 export type PatternMetadata = {
-  width: number;
+  width?: number;
   height: number;
-  beadSize: string;
-  bottomIncluded: boolean;
+  beadSize?: string;
+  bottomIncluded?: boolean;
   bottomHeight?: number;
 };
 
@@ -22,5 +22,5 @@ export type Pattern = {
   metadata: PatternMetadata;
   rows: PatternRow[];
   colors: Record<string, string>;
-  shoppingList: Record<string, number>;
+  shoppingList?: Record<string, number>;
 };

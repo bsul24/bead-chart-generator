@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { parseBeadGroup, parsePatternRow } from "./parser";
+import { parseBeadGroup } from "./parser";
 
 test("parses a valid bead group", () => {
   const result = parseBeadGroup("12C", "g1");
@@ -55,6 +55,14 @@ test("rejects a bead group with a count of zero", () => {
   });
 });
 
+test("rejects a Bead Group with a negative count", () => {
+  expect(parseBeadGroup("-2A", "g1")).toMatchObject({ ok: false });
+});
+
+test("rejects a lowercase Bead Letter", () => {
+  expect(parseBeadGroup("2a", "g1")).toMatchObject({ ok: false });
+});
+
 test("rejects multiple color letters", () => {
   const result = parseBeadGroup("12CC", "g1");
 
@@ -73,7 +81,7 @@ test("rejects empty input", () => {
   });
 });
 
-test("rejects multiple color letters", () => {
+test("rejects an unsafe bead count", () => {
   const result = parseBeadGroup("9007199254740992A", "g1");
 
   expect(result).toEqual({
