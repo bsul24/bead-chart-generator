@@ -127,3 +127,59 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.chart-panel {
+  margin-top: 1.25rem;
+}
+
+.chart-preview {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #d5ded7;
+}
+
+.chart-preview h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.chart-scroll {
+  overflow-x: auto;
+}
+
+.chart-scroll > svg {
+  display: block;
+}
+
+.section-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem 1.5rem;
+}
+
+.section-size label {
+  display: block;
+  margin-bottom: 0.25rem;
+}
+
+.section-size input {
+  width: 6rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid #80958a;
+  border-radius: 0.375rem;
+  background: #fbfdfa;
+  color: inherit;
+  font: inherit;
+}
+
+.section-size input[aria-invalid="true"] {
+  border-color: #842a21;
+}
+
+.merge-section {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.35rem;
+}
