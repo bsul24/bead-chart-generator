@@ -1,122 +1,82 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useState, type FormEvent } from "react";
+import { parsePattern } from "./lib/parser";
+import type { Pattern } from "./types/pattern";
+import "./App.css";
 
 function App() {
-  const [count, setCount] = useState(0)
+  const [source, setSource] = useState("");
+  const [lastImport, setLastImport] = useState<{ source: string; pattern: Pattern }>();
+  const [error, setError] = useState<string>();
+  const pattern = lastImport?.pattern;
+  const hasPendingSource = lastImport && source !== lastImport.source;
+
+  function importPattern(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const result = parsePattern(source);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setLastImport({ source, pattern: result.pattern });
+    setError(undefined);
+  }
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
+    <main className="import-workspace">
+      <h1>Bead Chart Generator</h1>
+      <div className="import-layout">
+        <section className="import-panel" aria-labelledby="import-heading">
+          <h2 id="import-heading">Import a Pattern</h2>
+          <form onSubmit={importPattern}>
+            <label htmlFor="pattern-source">Bead-n-String webpage text</label>
+            <p id="paste-help">Copy and paste the full page, including Design Info and Instructions.</p>
+            <textarea
+              id="pattern-source"
+              aria-describedby={error ? "paste-help import-error" : "paste-help"}
+              aria-invalid={error ? true : undefined}
+              value={source}
+              onChange={(event) => {
+                setSource(event.target.value);
+                setError(undefined);
+              }}
+              spellCheck={false}
+              rows={12}
+            />
+            {error && <p className="import-error" id="import-error" role="alert">{error}</p>}
+            <button type="submit">Import Pattern</button>
+          </form>
+        </section>
+
+        <section className="import-panel" aria-labelledby="review-heading">
+          <h2 id="review-heading">Pattern review</h2>
+          <p className={hasPendingSource ? "pending-source" : undefined} role="status">
+            {hasPendingSource
+              ? "Showing the last successfully imported Pattern. Import the current text to update this review."
+              : pattern
+                ? `${pattern.rows.length} Crochet ${pattern.rows.length === 1 ? "Row" : "Rows"} imported.`
+                : "Import a Pattern to review its Crochet Rows."}
           </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+          {pattern && (
+            <>
+              <h3 className="pattern-name">{pattern.name}</h3>
+              <ol className="crochet-rows" aria-label="Crochet Rows" role="list">
+                {pattern.rows.map((row) => (
+                  <li key={row.number} className="crochet-row">
+                    <span className="row-label">Row {row.number}</span>
+                    <ul className="bead-groups" aria-label={`Bead Groups for Row ${row.number}`} role="list">
+                      {row.groups.map((group) => (
+                        <li key={group.id}>{group.count}{group.color}</li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+        </section>
+      </div>
+    </main>
+  );
 }
 
-export default App
+export default App;
