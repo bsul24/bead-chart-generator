@@ -17,6 +17,8 @@ function App() {
   const [sectionSizeError, setSectionSizeError] = useState<string>();
   const [layoutSettings, setLayoutSettings] = useState(defaultChartLayoutSettings);
   const pattern = lastImport?.pattern;
+  const beadLetters = pattern ? getBeadLetters(pattern.rows) : [];
+  const indicatorBeadLetter = lastImport?.indicatorBeadLetter;
   const shoppingListDiscrepancies = pattern ? findShoppingListDiscrepancies(pattern) : [];
   const grouping = pattern && deriveStringingSections(pattern.rows, sectionSettings);
   const hasPendingSource = lastImport && source !== lastImport.source;
@@ -48,6 +50,16 @@ function App() {
           ...lastImport,
           pattern: { ...pattern, colors: { ...pattern.colors, [letter]: input } },
         },
+      };
+    });
+  }
+
+  function changeIndicatorBeadLetter(value: string) {
+    setImportState((current) => {
+      if (!current.lastImport) return current;
+      return {
+        ...current,
+        lastImport: { ...current.lastImport, indicatorBeadLetter: value || undefined },
       };
     });
   }
@@ -166,6 +178,17 @@ function App() {
               />
               Merge final partial section
             </label>
+            <div className="indicator-bead-setting">
+              <label htmlFor="indicator-bead-letter">Indicator Bead Letter</label>
+              <select
+                id="indicator-bead-letter"
+                value={indicatorBeadLetter ?? ""}
+                onChange={(event) => changeIndicatorBeadLetter(event.currentTarget.value)}
+              >
+                <option value="">None</option>
+                {beadLetters.map((letter) => <option key={letter}>{letter}</option>)}
+              </select>
+            </div>
           </div>
           {sectionSizeError && (
             <p className="import-error" id="section-size-error" role="alert">
@@ -173,9 +196,15 @@ function App() {
             </p>
           )}
           <ChartLayoutControls settings={layoutSettings} onChange={setLayoutSettings} />
-          <SwatchControls letters={getBeadLetters(pattern.rows)} colors={pattern.colors} onChange={changeSwatch} />
+          <SwatchControls letters={beadLetters} colors={pattern.colors} onChange={changeSwatch} />
           {grouping.sections.map((section) => (
-            <StringingChart key={section.number} section={section} settings={layoutSettings} colors={pattern.colors} />
+            <StringingChart
+              key={section.number}
+              section={section}
+              settings={layoutSettings}
+              colors={pattern.colors}
+              indicatorBeadLetter={indicatorBeadLetter}
+            />
           ))}
         </section>
       )}

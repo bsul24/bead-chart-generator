@@ -279,3 +279,21 @@ test("rejects a numbered Crochet Row with no Bead Groups", () => {
     error: expect.stringMatching(/row 1.*at least one bead group/i),
   });
 });
+
+test.each([
+  ["A", "A"],
+  ["D", undefined],
+])("reconciles Indicator Bead Letter %s to %s on successful re-import", (letter, expected) => {
+  const earlier = { ...importWithManualEdits(), indicatorBeadLetter: letter };
+  const { lastImport, error } = importPattern(reorderedOriginalSwatches, earlier);
+
+  expect(error).toBeUndefined();
+  expect(lastImport).toBeDefined();
+  expect(lastImport?.indicatorBeadLetter).toBe(expected);
+});
+
+test("retains the Indicator Bead Letter after a failed re-import", () => {
+  const lastImport = { ...importWithManualEdits(), indicatorBeadLetter: "D" };
+  const result = importPattern(reorderedOriginalSwatches.replace("4C", "0C"), lastImport);
+  expect(result).toEqual({ lastImport, error: expect.stringContaining("“0C”") });
+});

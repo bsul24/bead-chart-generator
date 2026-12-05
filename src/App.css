@@ -219,6 +219,7 @@
 }
 
 .chart-layout-field label,
+.indicator-bead-setting label,
 .section-size label {
   display: block;
   margin-bottom: 0.25rem;
@@ -253,6 +254,7 @@
 }
 
 .section-size input,
+.indicator-bead-setting select,
 .swatch-entry input,
 .chart-layout-inputs input[type="number"] {
   padding: 0.35rem 0.5rem;
