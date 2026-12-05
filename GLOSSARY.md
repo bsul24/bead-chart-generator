@@ -20,7 +20,7 @@ One quantity-and-letter instruction within a **Crochet Row**, such as `12C` for 
 A letter identifying one bead color throughout a pattern. Every **Bead Group** with that letter shares its fill color.
 
 **Swatch**
-The fill color assigned to a **Bead Letter** throughout a **Pattern**.
+The fill color assigned to a **Bead Letter** throughout a **Pattern**. The designer can edit it, including when it was initialized from a verified Bead-n-String Original color.
 
 **Outline**
 An optional colored border applied to an individual **Bead Group** in a **Stringing Chart**.
@@ -29,7 +29,7 @@ An optional colored border applied to an individual **Bead Group** in a **String
 A batch of consecutive **Crochet Rows** that the customer pre-strings together before crocheting that part of the pattern.
 
 **Stringing Chart**
-The ordered, labeled **Bead Groups** for a **Stringing Section**.
+The ordered, labeled **Bead Groups** for a **Stringing Section**. A group label shows the count in parentheses followed immediately by the letter, as in `(12)C`.
 
 **Chart Preview**
 The interactive on-screen representation of a **Stringing Chart**.
@@ -44,7 +44,7 @@ A full-pattern view with one cell per bead and blank cells showing skipped stitc
 A bead that precedes a **Skipped Stitch** and cues the crocheter to work a decrease. It is usually a different color from the surrounding beads.
 
 **Indicator Bead Group**
-A **Bead Group** of exactly two or six beads whose letter matches the pattern’s designated indicator bead letter. The **Stringing Chart** labels these groups `IB` and retains their count and fill color.
+A **Bead Group** of exactly two or six beads whose letter matches the pattern’s designated indicator bead letter. The **Stringing Chart** labels these groups `(2)IB` or `(6)IB` and retains their fill color.
 
 **Skipped Stitch**
 A stitch skipped near the end of the pattern to help the bottom of the bag taper.
