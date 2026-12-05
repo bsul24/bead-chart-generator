@@ -1,0 +1,35 @@
+Home
+Designer
+Stringer
+About
+FAQ
+Edit Colors
+
+Click a color swatch in the New column, or type a hex code next to it, to change a color.
+
+Original
+#BEE123
+#0000AB
+#654321
+New
+#fead05
+#195200
+unchanged
+Submit
+Download PDF
+Palette Sample
+Design Info
+Height: 2 rows
+Shopping List
+Edit Colors
+C 4 beads
+A
+9 beads
+B 2 beads
+Preview
+pattern preview
+Instructions
+Section 1
+2B 1A
+Section 2
+4C 3A

@@ -1,19 +1,17 @@
 import { useState, type FormEvent } from "react";
 import ChartLayoutControls from "./ChartLayoutControls";
 import { defaultChartLayoutSettings } from "./lib/chart-layout-settings";
-import { parsePattern } from "./lib/parser";
+import { importPattern, type PatternImportState } from "./lib/pattern-import";
 import { findShoppingListDiscrepancies } from "./lib/shopping-list";
 import { defaultSectionSettings, deriveStringingSections, getRowsPerSectionError } from "./lib/stringing-sections";
-import { getBeadLetters, getSwatch } from "./lib/swatches";
+import { getBeadLetters } from "./lib/swatches";
 import StringingChart from "./StringingChart";
 import SwatchControls from "./SwatchControls";
-import type { Pattern } from "./types/pattern";
 import "./App.css";
 
 function App() {
   const [source, setSource] = useState("");
-  const [lastImport, setLastImport] = useState<{ source: string; pattern: Pattern }>();
-  const [error, setError] = useState<string>();
+  const [{ lastImport, error }, setImportState] = useState<PatternImportState>({});
   const [sectionSettings, setSectionSettings] = useState(defaultSectionSettings);
   const [rowsPerSectionInput, setRowsPerSectionInput] = useState(String(defaultSectionSettings.rowsPerSection));
   const [sectionSizeError, setSectionSizeError] = useState<string>();
@@ -23,22 +21,9 @@ function App() {
   const grouping = pattern && deriveStringingSections(pattern.rows, sectionSettings);
   const hasPendingSource = lastImport && source !== lastImport.source;
 
-  function importPattern(event: FormEvent<HTMLFormElement>) {
+  function submitPattern(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const result = parsePattern(source);
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    setLastImport((current) => {
-      const colors: Pattern["colors"] = {};
-      for (const letter of getBeadLetters(result.pattern.rows)) {
-        const { fill } = getSwatch(current?.pattern.colors[letter]);
-        if (fill) colors[letter] = fill;
-      }
-      return { source, pattern: { ...result.pattern, colors } };
-    });
-    setError(undefined);
+    setImportState((current) => importPattern(source, current.lastImport));
   }
 
   function changeRowsPerSection(value: string) {
@@ -53,12 +38,17 @@ function App() {
   }
 
   function changeSwatch(letter: string, input: string) {
-    setLastImport((current) => current && {
-      ...current,
-      pattern: {
-        ...current.pattern,
-        colors: { ...current.pattern.colors, [letter]: input },
-      },
+    setImportState((current) => {
+      const lastImport = current.lastImport;
+      if (!lastImport) return current;
+      const { pattern } = lastImport;
+      return {
+        ...current,
+        lastImport: {
+          ...lastImport,
+          pattern: { ...pattern, colors: { ...pattern.colors, [letter]: input } },
+        },
+      };
     });
   }
 
@@ -68,9 +58,9 @@ function App() {
       <div className="import-layout">
         <section className="import-panel" aria-labelledby="import-heading">
           <h2 id="import-heading">Import a Pattern</h2>
-          <form onSubmit={importPattern}>
+          <form onSubmit={submitPattern}>
             <label htmlFor="pattern-source">Bead-n-String webpage text</label>
-            <p id="paste-help">Copy and paste the full page, including Design Info and Instructions.</p>
+            <p id="paste-help">Copy and paste the full page, including Design Info and Instructions. Open Edit Colors before copying to import Original Swatches.</p>
             <textarea
               id="pattern-source"
               aria-describedby={error ? "paste-help import-error" : "paste-help"}
@@ -78,7 +68,7 @@ function App() {
               value={source}
               onChange={(event) => {
                 setSource(event.target.value);
-                setError(undefined);
+                setImportState((current) => current.error ? { lastImport: current.lastImport } : current);
               }}
               spellCheck={false}
               rows={12}
@@ -98,6 +88,9 @@ function App() {
                 : "Import a Pattern to review its Crochet Rows."}
           </p>
           {pattern && <h3 className="pattern-name">{pattern.name}</h3>}
+          <div role="status">
+            {lastImport?.swatchWarning && <p className="swatch-warning">{lastImport.swatchWarning}</p>}
+          </div>
           <div role="status">
             {shoppingListDiscrepancies.length > 0 && (
               <div className="shopping-list-warning">

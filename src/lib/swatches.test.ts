@@ -1,5 +1,16 @@
 import { expect, test } from "vitest";
-import { getBeadLetters, getSwatch } from "./swatches";
+import { getBeadLetters, getSwatch, reconcileSwatches } from "./swatches";
+
+test("keeps valid edits, seeds unassigned or invalid Swatches, and drops removed Swatches", () => {
+  const previous = { A: "#BaD", B: "invalid", C: "", E: "#555555" };
+  const original = { A: "#111111", B: "#222222", C: "#333333", D: "#444444" };
+  expect(reconcileSwatches(["A", "B", "C", "D"], previous, original)).toEqual({
+    A: "#bbaadd",
+    B: "#222222",
+    C: "#333333",
+    D: "#444444",
+  });
+});
 
 test("returns unique Bead Letters in alphabetical order across Crochet Rows", () => {
   expect(getBeadLetters([
