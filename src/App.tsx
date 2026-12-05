@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import ChartLayoutControls from "./ChartLayoutControls";
 import { defaultChartLayoutSettings } from "./lib/chart-layout-settings";
 import { parsePattern } from "./lib/parser";
+import { findShoppingListDiscrepancies } from "./lib/shopping-list";
 import { defaultSectionSettings, deriveStringingSections, getRowsPerSectionError } from "./lib/stringing-sections";
 import StringingChart from "./StringingChart";
 import type { Pattern } from "./types/pattern";
@@ -16,6 +17,7 @@ function App() {
   const [sectionSizeError, setSectionSizeError] = useState<string>();
   const [layoutSettings, setLayoutSettings] = useState(defaultChartLayoutSettings);
   const pattern = lastImport?.pattern;
+  const shoppingListDiscrepancies = pattern ? findShoppingListDiscrepancies(pattern) : [];
   const grouping = pattern && deriveStringingSections(pattern.rows, sectionSettings);
   const hasPendingSource = lastImport && source !== lastImport.source;
 
@@ -76,25 +78,49 @@ function App() {
                 ? `${pattern.rows.length} Crochet ${pattern.rows.length === 1 ? "Row" : "Rows"} imported.`
                 : "Import a Pattern to review its Crochet Rows."}
           </p>
+          {pattern && <h3 className="pattern-name">{pattern.name}</h3>}
+          <div role="status">
+            {shoppingListDiscrepancies.length > 0 && (
+              <div className="shopping-list-warning">
+                <table>
+                  <caption>Shopping list discrepancies</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Bead Letter</th>
+                      <th scope="col">Shopping list total</th>
+                      <th scope="col">Instruction total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shoppingListDiscrepancies.map(({ letter, shoppingListTotal, instructionTotal }) => (
+                      <tr key={letter}>
+                        <th scope="row">{letter}</th>
+                        <td>{shoppingListTotal.toLocaleString()}</td>
+                        <td>{instructionTotal.toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p>Chart previews use the imported instructions.</p>
+              </div>
+            )}
+          </div>
           {pattern && (
-            <>
-              <h3 className="pattern-name">{pattern.name}</h3>
-              <details>
-                <summary>Imported Crochet Rows</summary>
-                <ol className="crochet-rows" aria-label="Crochet Rows" role="list">
-                  {pattern.rows.map((row) => (
-                    <li key={row.number} className="crochet-row">
-                      <span className="row-label">Row {row.number}</span>
-                      <ul className="bead-groups" aria-label={`Bead Groups for Row ${row.number}`} role="list">
-                        {row.groups.map((group) => (
-                          <li key={group.id}>{group.count}{group.color}</li>
-                        ))}
-                      </ul>
-                    </li>
-                  ))}
-                </ol>
-              </details>
-            </>
+            <details>
+              <summary>Imported Crochet Rows</summary>
+              <ol className="crochet-rows" aria-label="Crochet Rows" role="list">
+                {pattern.rows.map((row) => (
+                  <li key={row.number} className="crochet-row">
+                    <span className="row-label">Row {row.number}</span>
+                    <ul className="bead-groups" aria-label={`Bead Groups for Row ${row.number}`} role="list">
+                      {row.groups.map((group) => (
+                        <li key={group.id}>{group.count}{group.color}</li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ol>
+            </details>
           )}
         </section>
       </div>
