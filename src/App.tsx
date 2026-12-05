@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from "react";
+import ChartLayoutControls from "./ChartLayoutControls";
+import { defaultChartLayoutSettings } from "./lib/chart-layout-settings";
 import { parsePattern } from "./lib/parser";
 import { defaultSectionSettings, deriveStringingSections, getRowsPerSectionError } from "./lib/stringing-sections";
 import StringingChart from "./StringingChart";
@@ -12,6 +14,7 @@ function App() {
   const [sectionSettings, setSectionSettings] = useState(defaultSectionSettings);
   const [rowsPerSectionInput, setRowsPerSectionInput] = useState(String(defaultSectionSettings.rowsPerSection));
   const [sectionSizeError, setSectionSizeError] = useState<string>();
+  const [layoutSettings, setLayoutSettings] = useState(defaultChartLayoutSettings);
   const pattern = lastImport?.pattern;
   const grouping = pattern && deriveStringingSections(pattern.rows, sectionSettings);
   const hasPendingSource = lastImport && source !== lastImport.source;
@@ -131,7 +134,10 @@ function App() {
               {sectionSizeError} Using the last valid setting of {sectionSettings.rowsPerSection}.
             </p>
           )}
-          {grouping.sections.map((section) => <StringingChart key={section.number} section={section} />)}
+          <ChartLayoutControls settings={layoutSettings} onChange={setLayoutSettings} />
+          {grouping.sections.map((section) => (
+            <StringingChart key={section.number} section={section} settings={layoutSettings} />
+          ))}
         </section>
       )}
     </main>

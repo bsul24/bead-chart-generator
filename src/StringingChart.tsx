@@ -1,11 +1,18 @@
 import { Fragment } from "react";
-import { chartDimensions, layoutStringingChart } from "./lib/chart-layout";
+import { layoutStringingChart } from "./lib/chart-layout";
+import { chartConfig, defaultChartLayoutSettings, type ChartLayoutSettings } from "./lib/chart-layout-settings";
 import type { StringingSection } from "./lib/stringing-sections";
 
-export default function StringingChart({ section }: { section: StringingSection }) {
-  const { blockWidth, blockHeight, blockRadius, blockLabelPadding, fontSize, arrowheadSize, arrowStrokeWidth } =
-    chartDimensions;
-  const { rows, width, height, rowLabelX, start, end } = layoutStringingChart(section);
+export default function StringingChart({
+  section,
+  settings = defaultChartLayoutSettings,
+}: {
+  section: StringingSection;
+  settings?: ChartLayoutSettings;
+}) {
+  const { groupWidth, groupHeight } = settings;
+  const { groupRadius, fixedLabelFontSize, arrowheadSize, arrowStrokeWidth } = chartConfig;
+  const { rows, width, height, rowLabelX, start, end } = layoutStringingChart(section, settings);
   const arrowheadX = start.arrowEndX - arrowheadSize;
   const arrowhead = `M ${arrowheadX} ${start.y - arrowheadSize} L ${start.arrowEndX} ${start.y} L ${arrowheadX} ${start.y + arrowheadSize}`;
   const sectionLabel = `Stringing Section ${section.number}`;
@@ -21,8 +28,8 @@ export default function StringingChart({ section }: { section: StringingSection 
           width={width}
           height={height}
           viewBox={`0 0 ${width} ${height}`}
-          fontFamily="Arial, sans-serif"
-          fontSize={fontSize}
+          fontFamily={chartConfig.fontFamily}
+          fontSize={fixedLabelFontSize}
           fill="#192d2a"
           dominantBaseline="central"
         >
@@ -37,30 +44,33 @@ export default function StringingChart({ section }: { section: StringingSection 
           />
           {rows.map((row) => (
             <Fragment key={row.number}>
-              <text x={rowLabelX} y={row.lines[0].y + blockHeight / 2} textAnchor="end">
+              <text x={rowLabelX} y={row.lines[0].y + groupHeight / 2} textAnchor="end">
                 {`Row ${row.number}`}
               </text>
               {row.lines.map((line) => (
                 <Fragment key={line.y}>
-                  {line.groups.map(({ group, x }) => {
-                    const label = `${group.count}${group.color}`;
-                    const needsFitting = label.length > 5;
-                    return (
-                      <g key={group.id}>
-                        <rect x={x} y={line.y} width={blockWidth} height={blockHeight} rx={blockRadius} fill="#dbe5df" />
-                        <text
-                          x={x + blockWidth / 2}
-                          y={line.y + blockHeight / 2}
-                          textAnchor="middle"
-                          fontWeight={700}
-                          textLength={needsFitting ? blockWidth - 2 * blockLabelPadding : undefined}
-                          lengthAdjust={needsFitting ? "spacingAndGlyphs" : undefined}
-                        >
-                          {label}
-                        </text>
-                      </g>
-                    );
-                  })}
+                  {line.groups.map(({ group, label, x }) => (
+                    <g key={group.id}>
+                      <rect x={x} y={line.y} width={groupWidth} height={groupHeight} rx={groupRadius} fill="#dbe5df" />
+                      <text
+                        x={x + groupWidth / 2}
+                        y={line.y + groupHeight / 2}
+                        textAnchor="middle"
+                        fontSize={label.fontSize}
+                        fontWeight={700}
+                      >
+                        {label.lines.length === 1 ? label.lines[0] : label.lines.map((part, index) => (
+                          <tspan
+                            key={index}
+                            x={x + groupWidth / 2}
+                            y={line.y + groupHeight / 2 + (index - (label.lines.length - 1) / 2) * label.fontSize}
+                          >
+                            {part}
+                          </tspan>
+                        ))}
+                      </text>
+                    </g>
+                  ))}
                 </Fragment>
               ))}
             </Fragment>
