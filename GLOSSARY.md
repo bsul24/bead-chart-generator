@@ -29,13 +29,16 @@ An optional colored border applied to an individual **Bead Group** in a **String
 A batch of consecutive **Crochet Rows** that the customer pre-strings together before crocheting that part of the pattern.
 
 **Stringing Chart**
-The ordered, labeled **Bead Groups** for a **Stringing Section**. A group label shows the count in parentheses followed immediately by the letter, as in `(12)C`.
+The ordered, labeled **Bead Groups** for a **Stringing Section**.
+
+**Bead Group Label**
+The single-line text shown for a **Bead Group** in a **Stringing Chart**. It shows the count in parentheses followed by the **Bead Letter**, as in `(12)C`, or `IB` for an **Indicator Bead Group**.
 
 **Chart Preview**
 The interactive on-screen representation of a **Stringing Chart**.
 
 **Chart Layout Settings**
-The shared presentation settings for all **Stringing Charts** in a **Pattern**.
+The shared presentation settings for all **Stringing Charts** in a **Pattern**, including one font size used by every **Bead Group Label**.
 
 **Visual Preview**
 A full-pattern view with one cell per bead and blank cells showing skipped stitch positions where needed.
