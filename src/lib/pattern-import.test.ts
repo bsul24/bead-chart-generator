@@ -1,5 +1,72 @@
 import { expect, test } from "vitest";
+import reorderedOriginalSwatches from "./fixtures/reordered-original-swatches.txt?raw";
+import { importPattern } from "./pattern-import";
 import { parsePattern } from "./parser";
+import { findShoppingListDiscrepancies } from "./shopping-list";
+
+test("imports ranked Original Swatches even when Shopping List quantities disagree", () => {
+  const result = parsePattern(reorderedOriginalSwatches);
+  expect(result).toMatchObject({
+    ok: true,
+    pattern: { colors: { A: "#0000ab", B: "#654321", C: "#bee123" } },
+  });
+  if (!result.ok) return;
+  expect(result.swatchWarning).toBeUndefined();
+  expect(findShoppingListDiscrepancies(result.pattern)).toEqual([
+    { letter: "A", shoppingListTotal: 9, instructionTotal: 4n },
+  ]);
+});
+
+const modalClosed = reorderedOriginalSwatches.replace(/Edit Colors\r?\n[\s\S]*?Submit\r?\n/, "");
+
+test("imports with manual Swatches when only the Edit Colors button is present", () => {
+  const result = importPattern(modalClosed);
+  expect(result).toMatchObject({ lastImport: { pattern: { colors: {} } } });
+  expect(result.lastImport?.swatchWarning).toBeUndefined();
+});
+
+test.each([
+  ["a malformed palette", reorderedOriginalSwatches.replace("#BEE123", "#nothex")],
+  ["a malformed palette containing a page heading", reorderedOriginalSwatches.replace("#BEE123", "Design Info")],
+  ["a malformed palette containing a Pattern header", reorderedOriginalSwatches.replace("#BEE123", "Download PDF\nWrong Name\nDesign Info\nHeight: 1 row")],
+  ["an incomplete palette", reorderedOriginalSwatches.replace("#BEE123", "")],
+  ["an ambiguous palette", reorderedOriginalSwatches.replace("#BEE123", "#0000ab")],
+])("keeps valid instructions and quantity warnings with %s", (_description, source) => {
+  const { lastImport, error } = importPattern(source);
+  expect(error).toBeUndefined();
+  expect(lastImport).toMatchObject({
+    pattern: { name: "Palette Sample", colors: {}, rows: [{ number: 1 }, { number: 2 }] },
+    swatchWarning: expect.stringMatching(/assign.*swatches manually/i),
+  });
+  expect(lastImport && findShoppingListDiscrepancies(lastImport.pattern)).toEqual([
+    { letter: "A", shoppingListTotal: 9, instructionTotal: 4n },
+  ]);
+});
+
+function importWithManualEdits() {
+  const earlierPaste = modalClosed.replace("C 4 beads", "D 4 beads").replace("4C", "4D");
+  const { lastImport } = importPattern(earlierPaste);
+  if (!lastImport) throw new Error("Expected the earlier paste to import");
+  return {
+    ...lastImport,
+    pattern: { ...lastImport.pattern, colors: { A: "#bed", B: "unfinished edit", D: "#808080" } },
+  };
+}
+
+test("re-imports with manual edits taking precedence over the verified Original Swatches", () => {
+  const result = importPattern(reorderedOriginalSwatches, importWithManualEdits());
+  expect(result.lastImport?.pattern.colors).toEqual({
+    A: "#bbeedd",
+    B: "#654321",
+    C: "#bee123",
+  });
+});
+
+test("retains the last successful Pattern and its Swatch edits when re-import fails", () => {
+  const lastImport = importWithManualEdits();
+  const result = importPattern(reorderedOriginalSwatches.replace("4C", "0C"), lastImport);
+  expect(result).toEqual({ lastImport, error: expect.stringContaining("“0C”") });
+});
 
 function webpage(instructions: string, designInfo = "Height: 2 rows") {
   return `Home

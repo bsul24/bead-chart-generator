@@ -69,6 +69,7 @@
 
 .import-panel .import-error,
 .import-panel .pending-source,
+.import-panel .swatch-warning,
 .shopping-list-warning {
   margin: 0.75rem 0 0;
   padding: 0.75rem;
@@ -82,6 +83,7 @@
 }
 
 .import-panel .pending-source,
+.import-panel .swatch-warning,
 .shopping-list-warning {
   background: #fff6dc;
   color: #624709;
