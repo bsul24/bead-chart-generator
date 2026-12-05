@@ -194,7 +194,8 @@
   gap: 0.75rem 1.5rem;
 }
 
-.chart-layout-settings {
+.chart-layout-settings,
+.swatch-controls {
   min-width: 0;
   margin: 1.25rem 0 0;
   padding: 0.75rem 1rem 1rem;
@@ -202,7 +203,8 @@
   border-radius: 0.5rem;
 }
 
-.chart-layout-settings legend {
+.chart-layout-settings legend,
+.swatch-controls legend {
   padding: 0 0.25rem;
   font-weight: 650;
 }
@@ -249,6 +251,7 @@
 }
 
 .section-size input,
+.swatch-entry input,
 .chart-layout-inputs input[type="number"] {
   padding: 0.35rem 0.5rem;
   border: 1px solid #80958a;
@@ -259,6 +262,7 @@
 }
 
 .section-size input[aria-invalid="true"],
+.swatch-entry input[aria-invalid="true"],
 .chart-layout-inputs input[aria-invalid="true"] {
   border-color: #842a21;
 }
@@ -268,4 +272,43 @@
   align-items: center;
   gap: 0.4rem;
   min-height: 2.35rem;
+}
+
+.swatch-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+  gap: 0.75rem 1rem;
+}
+
+.swatch-field {
+  min-width: 0;
+}
+
+.swatch-entry {
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr);
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.swatch-entry input {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+}
+
+.swatch-sample {
+  border: 1px solid #80958a;
+  border-radius: 0.375rem;
+}
+
+.swatch-field small {
+  display: block;
+  min-height: 1.25rem;
+  margin-top: 0.25rem;
+  color: #465b54;
+}
+
+.swatch-field .swatch-error {
+  color: #842a21;
 }
