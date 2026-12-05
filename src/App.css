@@ -158,13 +158,62 @@
   gap: 0.75rem 1.5rem;
 }
 
+.chart-layout-settings {
+  min-width: 0;
+  margin: 1.25rem 0 0;
+  padding: 0.75rem 1rem 1rem;
+  border: 1px solid #d5ded7;
+  border-radius: 0.5rem;
+}
+
+.chart-layout-settings legend {
+  padding: 0 0.25rem;
+  font-weight: 650;
+}
+
+.chart-layout-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  align-items: end;
+  gap: 1rem 1.25rem;
+}
+
+.chart-layout-field label,
 .section-size label {
   display: block;
   margin-bottom: 0.25rem;
 }
 
+.chart-layout-inputs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5rem;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.chart-layout-inputs input {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  accent-color: #176551;
+}
+
+.chart-layout-inputs input[type="range"] {
+  min-height: 1.5rem;
+}
+
+.chart-layout-field small {
+  display: block;
+  margin-top: 0.25rem;
+  color: #465b54;
+}
+
 .section-size input {
   width: 6rem;
+}
+
+.section-size input,
+.chart-layout-inputs input[type="number"] {
   padding: 0.35rem 0.5rem;
   border: 1px solid #80958a;
   border-radius: 0.375rem;
@@ -173,7 +222,8 @@
   font: inherit;
 }
 
-.section-size input[aria-invalid="true"] {
+.section-size input[aria-invalid="true"],
+.chart-layout-inputs input[aria-invalid="true"] {
   border-color: #842a21;
 }
 
