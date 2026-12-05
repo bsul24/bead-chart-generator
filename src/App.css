@@ -68,7 +68,8 @@
 }
 
 .import-panel .import-error,
-.import-panel .pending-source {
+.import-panel .pending-source,
+.shopping-list-warning {
   margin: 0.75rem 0 0;
   padding: 0.75rem;
   border-radius: 0.375rem;
@@ -80,9 +81,44 @@
   color: #842a21;
 }
 
-.import-panel .pending-source {
+.import-panel .pending-source,
+.shopping-list-warning {
   background: #fff6dc;
   color: #624709;
+}
+
+.shopping-list-warning {
+  margin-bottom: 0.75rem;
+}
+
+.shopping-list-warning table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.shopping-list-warning caption,
+.shopping-list-warning th,
+.shopping-list-warning td {
+  text-align: left;
+}
+
+.shopping-list-warning caption {
+  margin-bottom: 0.375rem;
+  font-weight: 700;
+}
+
+.shopping-list-warning th,
+.shopping-list-warning td {
+  padding: 0.25rem 0.75rem 0.25rem 0;
+}
+
+.shopping-list-warning tbody tr {
+  border-top: 1px solid #dacc9c;
+}
+
+.import-panel .shopping-list-warning p {
+  margin: 0.5rem 0 0;
+  color: inherit;
 }
 
 .pattern-name {
