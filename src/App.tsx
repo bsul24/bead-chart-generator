@@ -4,7 +4,9 @@ import { defaultChartLayoutSettings } from "./lib/chart-layout-settings";
 import { parsePattern } from "./lib/parser";
 import { findShoppingListDiscrepancies } from "./lib/shopping-list";
 import { defaultSectionSettings, deriveStringingSections, getRowsPerSectionError } from "./lib/stringing-sections";
+import { getBeadLetters, getSwatch } from "./lib/swatches";
 import StringingChart from "./StringingChart";
+import SwatchControls from "./SwatchControls";
 import type { Pattern } from "./types/pattern";
 import "./App.css";
 
@@ -28,7 +30,14 @@ function App() {
       setError(result.error);
       return;
     }
-    setLastImport({ source, pattern: result.pattern });
+    setLastImport((current) => {
+      const colors: Pattern["colors"] = {};
+      for (const letter of getBeadLetters(result.pattern.rows)) {
+        const { fill } = getSwatch(current?.pattern.colors[letter]);
+        if (fill) colors[letter] = fill;
+      }
+      return { source, pattern: { ...result.pattern, colors } };
+    });
     setError(undefined);
   }
 
@@ -41,6 +50,16 @@ function App() {
     if (!error) {
       setSectionSettings((settings) => ({ ...settings, rowsPerSection }));
     }
+  }
+
+  function changeSwatch(letter: string, input: string) {
+    setLastImport((current) => current && {
+      ...current,
+      pattern: {
+        ...current.pattern,
+        colors: { ...current.pattern.colors, [letter]: input },
+      },
+    });
   }
 
   return (
@@ -124,7 +143,7 @@ function App() {
           )}
         </section>
       </div>
-      {grouping?.ok && (
+      {pattern && grouping?.ok && (
         <section className="import-panel chart-panel" aria-labelledby="preview-heading">
           <h2 id="preview-heading">Chart Previews</h2>
           {hasPendingSource && (
@@ -161,8 +180,9 @@ function App() {
             </p>
           )}
           <ChartLayoutControls settings={layoutSettings} onChange={setLayoutSettings} />
+          <SwatchControls letters={getBeadLetters(pattern.rows)} colors={pattern.colors} onChange={changeSwatch} />
           {grouping.sections.map((section) => (
-            <StringingChart key={section.number} section={section} settings={layoutSettings} />
+            <StringingChart key={section.number} section={section} settings={layoutSettings} colors={pattern.colors} />
           ))}
         </section>
       )}

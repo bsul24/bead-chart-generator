@@ -21,6 +21,7 @@ export type Pattern = {
   name: string;
   metadata: PatternMetadata;
   rows: PatternRow[];
-  colors: Record<string, string>;
+  // Editable hex input by Bead Letter. Only validated values are assigned fills.
+  colors: Partial<Record<string, string>>;
   shoppingList?: Record<string, number>;
 };
