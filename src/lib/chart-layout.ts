@@ -1,3 +1,4 @@
+import { formatBeadGroupLabel } from "./bead-group-label";
 import {
   chartConfig,
   chartLayoutFields,
@@ -10,7 +11,7 @@ import type { StringingSection } from "./stringing-sections";
 // Conservative Arial bold advances in ems keep fitting independent of the browser.
 function labelCharacterWidth(character: string) {
   if (/^[0-9]$/.test(character)) return 0.625;
-  return character === "I" ? 0.375 : 0.98;
+  return character === "I" || character === "(" || character === ")" ? 0.375 : 0.98;
 }
 
 function groupLabelWidth(label: string) {
@@ -45,6 +46,13 @@ type ChartLayoutError = {
   message: string;
 };
 
+// Validate against the widest ordinary label and both Indicator Bead Group labels.
+// Applied settings remain valid when the Pattern or the designation changes.
+const layoutValidationLabels = [
+  formatBeadGroupLabel({ count: Number.MAX_SAFE_INTEGER, color: "W" }),
+  ...[2, 6].map((count) => formatBeadGroupLabel({ count, color: "A" }, "A")),
+];
+
 export function getChartLayoutError(settings: ChartLayoutSettings): ChartLayoutError | undefined {
   for (const { key, label, min, max } of chartLayoutFields) {
     const value = settings[key];
@@ -53,7 +61,7 @@ export function getChartLayoutError(settings: ChartLayoutSettings): ChartLayoutE
     }
   }
 
-  const { rowGap, continuationGap, groupWidth, groupHeight, groupLabelFontSize } = settings;
+  const { rowGap, continuationGap, groupHeight, groupLabelFontSize } = settings;
   if (getGroupsPerLine(settings) < 1) {
     return {
       fields: ["groupWidth", "margin"],
@@ -68,7 +76,6 @@ export function getChartLayoutError(settings: ChartLayoutSettings): ChartLayoutE
   }
 
   // Leave room for up to 2 units of inset Outline and keep text clear of the border.
-  const labelWidth = groupWidth - 2 * chartConfig.groupLabelPadding;
   const labelHeight = groupHeight - 2 * chartConfig.groupLabelVerticalPadding;
   if (groupLabelFontSize > labelHeight) {
     return {
@@ -76,16 +83,10 @@ export function getChartLayoutError(settings: ChartLayoutSettings): ChartLayoutE
       message: "Reduce the label font size or increase the Bead Group height so labels fit.",
     };
   }
-  if (groupLabelWidth("6IB") * groupLabelFontSize > labelWidth) {
-    return {
-      fields: ["groupWidth", "groupLabelFontSize"],
-      message: "Increase the Bead Group width or reduce the label font size to leave room for an Indicator Bead Group label.",
-    };
-  }
-
-  // Any imported count up to MAX_SAFE_INTEGER can use the applied settings.
-  const longestLabel = fitGroupLabel(`${Number.MAX_SAFE_INTEGER}W`, settings);
-  if (longestLabel.lines.length * longestLabel.fontSize > labelHeight) {
+  if (layoutValidationLabels.some((label) => {
+    const fitted = fitGroupLabel(label, settings);
+    return fitted.lines.length * fitted.fontSize > labelHeight;
+  })) {
     return {
       fields: ["groupWidth", "groupHeight"],
       message: "Increase the Bead Group width or height to make room for long count labels.",
@@ -107,6 +108,7 @@ export function getPermittedLayoutRange(settings: ChartLayoutSettings, key: keyo
 export function layoutStringingChart(
   section: StringingSection,
   settings: ChartLayoutSettings = defaultChartLayoutSettings,
+  indicatorBeadLetter?: string,
 ) {
   const { groupWidth, groupHeight, groupGap, continuationGap, rowGap, margin } = settings;
   const groupsPerLine = getGroupsPerLine(settings);
@@ -123,7 +125,7 @@ export function layoutStringingChart(
     for (let start = 0; start < row.groups.length; start += groupsPerLine) {
       const groups = row.groups.slice(start, start + groupsPerLine).map((group, index) => ({
         group,
-        label: fitGroupLabel(`${group.count}${group.color}`, settings),
+        label: fitGroupLabel(formatBeadGroupLabel(group, indicatorBeadLetter), settings),
         x: groupLeft + index * (groupWidth + groupGap),
       }));
       lines.push({ y, groups });

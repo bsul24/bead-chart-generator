@@ -104,26 +104,28 @@ test("fits Bead Group labels using the available width and keeps the complete lo
       number: 1,
       groups: [
         { id: "short", count: 6, color: "B" },
+        { id: "indicator", count: 2, color: "B" },
+        { id: "ordinary", count: 3, color: "B" },
         { id: "wide", count: 999, color: "W" },
         { id: "long", count: Number.MAX_SAFE_INTEGER, color: "W" },
       ],
     }],
   };
   const settings = { ...defaultChartLayoutSettings, groupWidth: 38, groupHeight: 45, groupLabelFontSize: 15 };
-  const labels = layoutStringingChart(section, settings).rows[0].lines[0].groups.map(({ label }) => label);
+  const labels = layoutStringingChart(section, settings, "B").rows[0].lines[0].groups.map(({ label }) => label);
 
-  expect(labels[0]).toEqual({ fontSize: 15, lines: ["6B"] });
-  expect(labels[1]).toEqual({ fontSize: 10, lines: ["999W"] });
-  expect(labels[2].lines.length).toBeGreaterThan(1);
-  expect(labels[2].lines.join("")).toBe("9007199254740991W");
-  expect(labels[2].fontSize).toBeGreaterThanOrEqual(9);
-  expect(labels[2].lines.length * labels[2].fontSize).toBeLessThan(settings.groupHeight);
+  expect(labels.slice(0, 4).map(({ lines }) => lines)).toEqual([["(6)IB"], ["(2)IB"], ["(3)B"], ["(999)", "W"]]);
+  expect(labels[0].fontSize).toBeLessThan(15);
+  const longest = labels[4];
+  expect(longest.lines.length).toBeGreaterThan(1);
+  expect(longest.lines.join("")).toBe("(9007199254740991)W");
+  expect(longest.fontSize).toBeGreaterThanOrEqual(9);
+  expect(longest.lines.length * longest.fontSize).toBeLessThanOrEqual(settings.groupHeight - 6);
 });
 
 test.each([
   [{ groupWidth: 650, margin: 40 }, /at least one whole Bead Group/i],
   [{ continuationGap: 17 }, /Crochet Row gap must be greater/i],
-  [{ groupWidth: 38, groupLabelFontSize: 20, groupHeight: 45 }, /Indicator Bead Group label/i],
   [{ groupHeight: 24, groupLabelFontSize: 20 }, /label font size.*Group height/i],
   [{ groupWidth: 38, groupHeight: 33 }, /long count labels/i],
   [{ groupGap: 1 }, /horizontal group gap.*3/i],
@@ -143,9 +145,9 @@ test("accepts defaults, an exact one-group fit at a large margin, and narrow gro
 
 test("offers the permitted bounds for all seven Chart Layout Settings at the defaults", () => {
   const settings = defaultChartLayoutSettings;
-  expect(getPermittedLayoutRange(settings, "groupWidth")).toEqual({ min: 42, max: 697 });
+  expect(getPermittedLayoutRange(settings, "groupWidth")).toEqual({ min: 46, max: 697 });
   expect(getPermittedLayoutRange(settings, "groupHeight")).toEqual({ min: 33, max: 96 });
-  expect(getPermittedLayoutRange(settings, "groupLabelFontSize")).toEqual({ min: 10, max: 20 });
+  expect(getPermittedLayoutRange(settings, "groupLabelFontSize")).toEqual({ min: 10, max: 27 });
   expect(getPermittedLayoutRange(settings, "groupGap")).toEqual({ min: 3, max: 72 });
   expect(getPermittedLayoutRange(settings, "continuationGap")).toEqual({ min: 3, max: 16 });
   expect(getPermittedLayoutRange(settings, "rowGap")).toEqual({ min: 6, max: 96 });
@@ -163,7 +165,7 @@ test("updates dependent slider bounds using the other applied settings", () => {
     margin: 100,
   };
 
-  expect(getPermittedLayoutRange(settings, "groupWidth")).toEqual({ min: 59, max: 509 });
+  expect(getPermittedLayoutRange(settings, "groupWidth")).toEqual({ min: 62, max: 509 });
   expect(getPermittedLayoutRange(settings, "groupLabelFontSize")).toEqual({ min: 10, max: 18 });
   expect(getPermittedLayoutRange(settings, "continuationGap")).toEqual({ min: 3, max: 21 });
   expect(getPermittedLayoutRange(settings, "rowGap")).toEqual({ min: 10, max: 96 });
@@ -173,7 +175,7 @@ test("updates dependent slider bounds using the other applied settings", () => {
 });
 
 test("all integer positions in a tight slider range are valid and its neighbors are rejected", () => {
-  const settings = { ...defaultChartLayoutSettings, groupWidth: 44, margin: 299 };
+  const settings = { ...defaultChartLayoutSettings, groupWidth: 48, margin: 299 };
   const { min, max } = getPermittedLayoutRange(settings, "groupWidth");
 
   for (let groupWidth = min; groupWidth <= max; groupWidth++) {
@@ -181,4 +183,19 @@ test("all integer positions in a tight slider range are valid and its neighbors 
   }
   expect(getChartLayoutError({ ...settings, groupWidth: min - 1 })?.message).toMatch(/long count labels/i);
   expect(getChartLayoutError({ ...settings, groupWidth: max + 1 })?.message).toMatch(/one whole Bead Group/i);
+});
+
+test("allows narrow groups and large font settings together when the fitted labels have room", () => {
+  const settings = {
+    ...defaultChartLayoutSettings, groupWidth: 30, groupHeight: 60, groupLabelFontSize: 28,
+  };
+  expect(getChartLayoutError(settings)).toBeUndefined();
+  expect(getPermittedLayoutRange(settings, "groupLabelFontSize")).toEqual({ min: 10, max: 28 });
+
+  const section = sectionWithRowLengths(1);
+  const chart = layoutStringingChart(section, settings, "A");
+  const { group, label } = chart.rows[0].lines[0].groups[0];
+  expect(group).toBe(section.rows[0].groups[0]);
+  expect(label.lines.join("")).toBe("(2)IB");
+  expect(label.fontSize).toBeGreaterThanOrEqual(9);
 });

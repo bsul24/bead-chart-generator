@@ -19,14 +19,16 @@ export default function StringingChart({
   section,
   settings = defaultChartLayoutSettings,
   colors,
+  indicatorBeadLetter,
 }: {
   section: StringingSection;
   settings?: ChartLayoutSettings;
   colors: Pattern["colors"];
+  indicatorBeadLetter?: string;
 }) {
   const { groupWidth, groupHeight } = settings;
   const { groupRadius, fixedLabelFontSize, arrowheadSize, arrowStrokeWidth } = chartConfig;
-  const { rows, width, height, rowLabelX, start, end } = layoutStringingChart(section, settings);
+  const { rows, width, height, rowLabelX, start, end } = layoutStringingChart(section, settings, indicatorBeadLetter);
   const arrowheadX = start.arrowEndX - arrowheadSize;
   const arrowhead = `M ${arrowheadX} ${start.y - arrowheadSize} L ${start.arrowEndX} ${start.y} L ${arrowheadX} ${start.y + arrowheadSize}`;
   const sectionLabel = `Stringing Section ${section.number}`;
