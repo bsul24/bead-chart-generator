@@ -1,10 +1,6 @@
 import { useMemo, useState } from "react";
-import { getChartLayoutError, getPermittedLayoutRange } from "./lib/chart-layout";
-import {
-  chartLayoutFields,
-  defaultChartLayoutSettings,
-  type ChartLayoutSettings,
-} from "./lib/chart-layout-settings";
+import { getChartLayoutError, getPermittedLayoutRange, type PatternLabelConstraints } from "./lib/chart-layout";
+import { chartLayoutFields, type ChartLayoutSettings } from "./lib/chart-layout-settings";
 
 type LayoutField = keyof ChartLayoutSettings;
 
@@ -16,19 +12,27 @@ type NumericEdit = {
 
 export default function ChartLayoutControls({
   settings,
+  constraints,
+  isSuggestion,
   onChange,
+  onReset,
+  onApplySuggestion,
 }: {
   settings: ChartLayoutSettings;
+  constraints: PatternLabelConstraints;
+  isSuggestion: boolean;
   onChange: (settings: ChartLayoutSettings) => void;
+  onReset: () => void;
+  onApplySuggestion: () => void;
 }) {
   const [edit, setEdit] = useState<NumericEdit>();
   const controls = useMemo(() => chartLayoutFields.map(({ key, label }) => ({
     key,
     label,
-    ...getPermittedLayoutRange(settings, key),
-  })), [settings]);
+    ...getPermittedLayoutRange(settings, key, constraints),
+  })), [settings, constraints]);
 
-  function apply(next: ChartLayoutSettings) {
+  function updatePreview(next: ChartLayoutSettings) {
     setEdit(undefined);
     onChange(next);
   }
@@ -37,18 +41,23 @@ export default function ChartLayoutControls({
     if (edit?.field !== field) return;
 
     const next = { ...settings, [field]: value };
-    const error = getChartLayoutError(next);
+    const error = getChartLayoutError(next, constraints);
     if (error) {
       setEdit({ ...edit, error: error.message });
       return;
     }
-    apply(next);
+    updatePreview(next);
   }
 
   return (
     <fieldset className="chart-layout-settings">
       <legend>Chart Layout Settings</legend>
-      <p>Sliders update the previews immediately. Typed values apply on Enter or when you leave the field.</p>
+      {isSuggestion && (
+        <p className="pending-source" role="status">
+          These charts use a temporary layout. Apply it to replace your preferred Chart Layout Settings.
+        </p>
+      )}
+      <p>Sliders update the previews immediately. Typed values update the preview on Enter or when you leave the field.</p>
       <div className="chart-layout-fields">
         {controls.map(({ key, label, min, max }) => {
           const fieldEdit = edit?.field === key ? edit : undefined;
@@ -67,7 +76,7 @@ export default function ChartLayoutControls({
                   value={settings[key]}
                   aria-labelledby={labelId}
                   aria-describedby={rangeId}
-                  onChange={(event) => apply({ ...settings, [key]: event.currentTarget.valueAsNumber })}
+                  onChange={(event) => updatePreview({ ...settings, [key]: event.currentTarget.valueAsNumber })}
                 />
                 <input
                   id={inputId}
@@ -96,10 +105,21 @@ export default function ChartLayoutControls({
       </div>
       {edit?.error && (
         <p id="chart-layout-error" className="import-error" role="alert">
-          {edit.error} Previews and any exports still use the last valid applied settings.
+          {edit.error} The preview still uses the {isSuggestion ? "temporary layout" : "last valid applied settings"}.
         </p>
       )}
-      <button type="button" onClick={() => apply(defaultChartLayoutSettings)}>Reset layout</button>
+      <div className="chart-layout-actions">
+        {isSuggestion && (
+          <button type="button" onClick={() => {
+            setEdit(undefined);
+            onApplySuggestion();
+          }}>Apply suggested layout</button>
+        )}
+        <button type="button" onClick={() => {
+          setEdit(undefined);
+          onReset();
+        }}>Reset layout</button>
+      </div>
     </fieldset>
   );
 }

@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import { layoutStringingChart } from "./lib/chart-layout";
 import { chartConfig, defaultChartLayoutSettings, type ChartLayoutSettings } from "./lib/chart-layout-settings";
+import { chartTypography } from "./lib/chart-typography";
 import type { StringingSection } from "./lib/stringing-sections";
 import { getSwatch, previewPlaceholderFill } from "./lib/swatches";
 import type { Pattern } from "./types/pattern";
@@ -26,8 +27,8 @@ export default function StringingChart({
   colors: Pattern["colors"];
   indicatorBeadLetter?: string;
 }) {
-  const { groupWidth, groupHeight } = settings;
-  const { groupRadius, fixedLabelFontSize, arrowheadSize, arrowStrokeWidth } = chartConfig;
+  const { groupWidth, groupHeight, groupLabelFontSize } = settings;
+  const { groupRadius, arrowheadSize, arrowStrokeWidth } = chartConfig;
   const { rows, width, height, rowLabelX, start, end } = layoutStringingChart(section, settings, indicatorBeadLetter);
   const arrowheadX = start.arrowEndX - arrowheadSize;
   const arrowhead = `M ${arrowheadX} ${start.y - arrowheadSize} L ${start.arrowEndX} ${start.y} L ${arrowheadX} ${start.y + arrowheadSize}`;
@@ -44,8 +45,8 @@ export default function StringingChart({
           width={width}
           height={height}
           viewBox={`0 0 ${width} ${height}`}
-          fontFamily={chartConfig.fontFamily}
-          fontSize={fixedLabelFontSize}
+          fontFamily={chartTypography.fontFamily}
+          fontSize={chartTypography.fixedLabelFontSize}
           fill="#192d2a"
           dominantBaseline="central"
         >
@@ -79,21 +80,14 @@ export default function StringingChart({
                         />
                         <text
                           x={x + groupWidth / 2}
-                          y={line.y + groupHeight / 2}
+                          y={line.y + groupHeight / 2 + chartTypography.beadGroupBaselineOffsetEm * groupLabelFontSize}
+                          dominantBaseline="alphabetic"
                           textAnchor="middle"
-                          fontSize={label.fontSize}
-                          fontWeight={700}
+                          fontSize={groupLabelFontSize}
+                          fontWeight={chartTypography.beadGroupWeight}
                           fill={fill ? getLabelColor(fill) : undefined}
                         >
-                          {label.lines.length === 1 ? label.lines[0] : label.lines.map((part, index) => (
-                            <tspan
-                              key={index}
-                              x={x + groupWidth / 2}
-                              y={line.y + groupHeight / 2 + (index - (label.lines.length - 1) / 2) * label.fontSize}
-                            >
-                              {part}
-                            </tspan>
-                          ))}
+                          {label}
                         </text>
                       </g>
                     );
