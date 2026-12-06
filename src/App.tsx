@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import ChartLayoutControls from "./ChartLayoutControls";
 import { getPatternLabelConstraints } from "./lib/chart-layout";
 import { resolveChartLayout, type ChartLayoutChoice } from "./lib/chart-layout-recovery";
@@ -12,6 +12,8 @@ import SwatchControls from "./SwatchControls";
 import "./App.css";
 
 function App() {
+  const sourceInput = useRef<HTMLTextAreaElement>(null);
+  const newPatternDialog = useRef<HTMLDialogElement>(null);
   const [source, setSource] = useState("");
   const [{ lastImport, error }, setImportState] = useState<PatternImportState>({});
   const [sectionSettings, setSectionSettings] = useState(defaultSectionSettings);
@@ -28,6 +30,16 @@ function App() {
   const shoppingListDiscrepancies = pattern ? findShoppingListDiscrepancies(pattern) : [];
   const grouping = pattern && deriveStringingSections(pattern.rows, sectionSettings);
   const hasPendingSource = lastImport && source !== lastImport.source;
+
+  function startNewPattern() {
+    setSource("");
+    setImportState({});
+    setRowsPerSectionInput(String(sectionSettings.rowsPerSection));
+    setSectionSizeError(undefined);
+    setLayout(({ preferred }) => ({ preferred }));
+    newPatternDialog.current?.close();
+    sourceInput.current?.focus();
+  }
 
   function submitPattern(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -96,12 +108,14 @@ function App() {
       <h1>Bead Chart Generator</h1>
       <div className="import-layout">
         <section className="import-panel" aria-labelledby="import-heading">
-          <h2 id="import-heading">Import a Pattern</h2>
+          <h2 id="import-heading">{lastImport ? "Correct the current Pattern" : "Import a Pattern"}</h2>
           <form onSubmit={submitPattern}>
             <label htmlFor="pattern-source">Bead-n-String webpage text</label>
             <p id="paste-help">Copy and paste the full page, including Design Info and Instructions. Open Edit Colors before copying to import Original Swatches.</p>
+            {lastImport && <p>Re-import to update this Pattern and keep eligible customizations. To switch Patterns, choose New Pattern.</p>}
             <textarea
               id="pattern-source"
+              ref={sourceInput}
               aria-describedby={error ? "paste-help import-error" : "paste-help"}
               aria-invalid={error ? true : undefined}
               value={source}
@@ -113,8 +127,24 @@ function App() {
               rows={12}
             />
             {error && <p className="import-error" id="import-error" role="alert">{error}</p>}
-            <button type="submit">Import Pattern</button>
+            <div className="import-actions">
+              <button type="submit">{lastImport ? "Re-import Pattern" : "Import Pattern"}</button>
+              <button type="button" className="secondary-button" onClick={() => newPatternDialog.current?.showModal()}>New Pattern</button>
+            </div>
           </form>
+          <dialog
+            className="import-panel new-pattern-dialog"
+            ref={newPatternDialog}
+            aria-labelledby="new-pattern-heading"
+            aria-describedby="new-pattern-description"
+          >
+            <h2 id="new-pattern-heading">Start a New Pattern?</h2>
+            <p id="new-pattern-description">This discards the current Pattern, paste, and Swatch edits. Your layout and grouping preferences will carry forward.</p>
+            <div className="import-actions">
+              <button type="button" className="secondary-button" onClick={() => newPatternDialog.current?.close()}>Cancel</button>
+              <button type="button" onClick={startNewPattern}>Discard and start New Pattern</button>
+            </div>
+          </dialog>
         </section>
 
         <section className="import-panel" aria-labelledby="review-heading">
