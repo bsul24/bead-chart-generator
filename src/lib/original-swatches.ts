@@ -1,5 +1,5 @@
 import type { Pattern } from "../types/pattern";
-import { normalizeSixDigitHex } from "./swatches";
+import { normalizeSixDigitHex } from "./hex-color";
 
 export const editColorsHeading = /^Edit\s+Colors$/i;
 export const submitColors = /^Submit$/i;

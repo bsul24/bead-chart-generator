@@ -104,6 +104,7 @@
 .import-panel .import-error,
 .import-panel .pending-source,
 .import-panel .swatch-warning,
+.import-panel .outline-warning,
 .shopping-list-warning {
   margin: 0.75rem 0 0;
   padding: 0.75rem;
@@ -118,6 +119,7 @@
 
 .import-panel .pending-source,
 .import-panel .swatch-warning,
+.import-panel .outline-warning,
 .shopping-list-warning {
   background: #fff6dc;
   color: #624709;
@@ -240,6 +242,7 @@
 }
 
 .chart-scroll {
+  position: relative;
   overflow-x: auto;
 }
 
@@ -249,6 +252,83 @@
 
 .chart-scroll > svg {
   display: block;
+}
+
+.chart-scroll .bead-group-select {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.chart-scroll .bead-group-select:hover {
+  background: transparent;
+}
+
+.chart-scroll .bead-group-select:focus-visible {
+  outline: 2px solid #1747a6;
+  outline-offset: 0;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+.bead-group-selection-marker {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline: 0;
+  margin-inline: auto;
+  width: 12px;
+  /* Fit in the minimum continuation-line gap. */
+  height: 3px;
+  border-radius: 0 0 2px 2px;
+  background: #1747a6;
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .bead-group-selection-marker {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}
+
+@media (width < 1152px) or (width < 72rem) {
+  .outline-panel:has(.outline-controls) .outline-prompt {
+    visibility: hidden;
+  }
+
+  .outline-controls {
+    position: fixed;
+    z-index: 2;
+    inset-inline: 1rem;
+    inset-block-end: 0.75rem;
+    max-width: 29rem;
+    max-height: calc(50dvh - 0.75rem);
+    margin-inline: auto;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 0.75rem;
+    border: 1px solid #80958a;
+    border-radius: 0.75rem;
+    background: #fff;
+    box-shadow: 0 0.25rem 1.25rem rgb(25 45 42 / 20%);
+  }
+
+  .outline-controls[data-dock="top"] {
+    inset-block-start: 0.75rem;
+    inset-block-end: auto;
+  }
+}
+
+@media (min-width: 1152px) and (min-width: 72rem) {
+  .outline-panel:has(.outline-controls) .outline-prompt {
+    display: none;
+  }
+}
+
+.outline-controls input {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
 }
 
 .customization-group {
@@ -325,6 +405,7 @@
 }
 
 .section-size input,
+.outline-controls input,
 .indicator-bead-setting select,
 .swatch-entry input,
 .chart-layout-inputs input[type="number"] {
@@ -337,6 +418,7 @@
 }
 
 .section-size input[aria-invalid="true"],
+.outline-controls input[aria-invalid="true"],
 .swatch-entry input[aria-invalid="true"],
 .chart-layout-inputs input[aria-invalid="true"] {
   border-color: #842a21;

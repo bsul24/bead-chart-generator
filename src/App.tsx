@@ -1,5 +1,8 @@
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import ChartLayoutControls from "./ChartLayoutControls";
+import { describeBeadGroup, formatBeadGroupLabel } from "./lib/bead-group-label";
+import { reconcileOutlines, type BeadGroupOutlines } from "./lib/bead-group-outlines";
 import { getPatternLabelConstraints } from "./lib/chart-layout";
 import { resolveChartLayout, type ChartLayoutChoice } from "./lib/chart-layout-recovery";
 import { defaultChartLayoutSettings, type ChartLayoutSettings } from "./lib/chart-layout-settings";
@@ -7,6 +10,7 @@ import { importPattern, type PatternImportState } from "./lib/pattern-import";
 import { findShoppingListDiscrepancies } from "./lib/shopping-list";
 import { defaultSectionSettings, deriveStringingSections, getRowsPerSectionError } from "./lib/stringing-sections";
 import { getBeadLetters } from "./lib/swatches";
+import OutlineControls from "./OutlineControls";
 import StringingChart from "./StringingChart";
 import SwatchControls from "./SwatchControls";
 import "./App.css";
@@ -14,12 +18,19 @@ import "./App.css";
 function App() {
   const sourceInput = useRef<HTMLTextAreaElement>(null);
   const newPatternDialog = useRef<HTMLDialogElement>(null);
+  const chartSidebar = useRef<HTMLElement>(null);
+  const outlinePanel = useRef<HTMLDetailsElement>(null);
+  const outlineInput = useRef<HTMLInputElement>(null);
+  const selectedGroupButton = useRef<HTMLButtonElement>(null);
   const [source, setSource] = useState("");
   const [{ lastImport, error }, setImportState] = useState<PatternImportState>({});
   const [sectionSettings, setSectionSettings] = useState(defaultSectionSettings);
   const [rowsPerSectionInput, setRowsPerSectionInput] = useState(String(defaultSectionSettings.rowsPerSection));
   const [sectionSizeError, setSectionSizeError] = useState<string>();
   const [layout, setLayout] = useState<ChartLayoutChoice>({ preferred: defaultChartLayoutSettings });
+  const [outlines, setOutlines] = useState<BeadGroupOutlines>({});
+  const [outlineSession, setOutlineSession] = useState<{ groupId: string; dock: "top" | "bottom" }>();
+  const [changedOutlinedRows, setChangedOutlinedRows] = useState<number[]>([]);
   const pattern = lastImport?.pattern;
   const patternRows = pattern?.rows;
   const labelConstraints = useMemo(() => getPatternLabelConstraints(patternRows ?? []), [patternRows]);
@@ -27,13 +38,69 @@ function App() {
   const previewSettings = recovery?.kind === "conflict" ? undefined : recovery?.settings ?? layout.preferred;
   const beadLetters = pattern ? getBeadLetters(pattern.rows) : [];
   const indicatorBeadLetter = lastImport?.indicatorBeadLetter;
+  const selectedGroupId = outlineSession?.groupId;
+  const selectedRow = selectedGroupId && patternRows?.find((row) =>
+    row.groups.some(({ id }) => id === selectedGroupId));
+  const selectedPosition = selectedRow ? selectedRow.groups.findIndex(({ id }) => id === selectedGroupId) + 1 : 0;
+  const selectedGroup = selectedRow ? selectedRow.groups[selectedPosition - 1] : undefined;
   const shoppingListDiscrepancies = pattern ? findShoppingListDiscrepancies(pattern) : [];
   const grouping = pattern && deriveStringingSections(pattern.rows, sectionSettings);
   const hasPendingSource = lastImport && source !== lastImport.source;
 
+  function finishOutlineEditing(restoreFocus: boolean) {
+    setOutlineSession(undefined);
+    if (restoreFocus) {
+      selectedGroupButton.current?.focus({ preventScroll: true });
+    }
+  }
+
+  function editBeadGroup(groupId: string, button: HTMLButtonElement, fromKeyboard: boolean) {
+    if (groupId === selectedGroupId) {
+      button.focus({ preventScroll: true });
+      finishOutlineEditing(false);
+      return;
+    }
+
+    if (outlinePanel.current) outlinePanel.current.open = true;
+    const { top, height } = button.getBoundingClientRect();
+    // In the stacked workspace, dock the editor away from the group just activated.
+    const dock = top + height / 2 < window.innerHeight / 2 ? "bottom" : "top";
+    const session = { groupId, dock } as const;
+    if (fromKeyboard) {
+      flushSync(() => setOutlineSession(session));
+    } else {
+      button.focus({ preventScroll: true });
+      setOutlineSession(session);
+    }
+    chartSidebar.current?.scrollTo({ top: 0 });
+    if (fromKeyboard) {
+      outlineInput.current?.focus({ preventScroll: true });
+      outlineInput.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
+
+  function cancelOutlineOnEscape(event: KeyboardEvent<HTMLElement>) {
+    if (event.key !== "Escape" || !outlineSession || event.nativeEvent.isComposing || event.defaultPrevented) return;
+    event.preventDefault();
+    finishOutlineEditing(outlinePanel.current?.contains(document.activeElement) ?? false);
+  }
+
+  function changeOutline(groupId: string, color?: string) {
+    setOutlines((current) => {
+      const next = { ...current };
+      if (color) next[groupId] = color;
+      else delete next[groupId];
+      return next;
+    });
+    finishOutlineEditing(true);
+  }
+
   function startNewPattern() {
     setSource("");
     setImportState({});
+    setOutlines({});
+    setOutlineSession(undefined);
+    setChangedOutlinedRows([]);
     setRowsPerSectionInput(String(sectionSettings.rowsPerSection));
     setSectionSizeError(undefined);
     setLayout(({ preferred }) => ({ preferred }));
@@ -46,7 +113,14 @@ function App() {
     const nextImport = importPattern(source, lastImport);
     setImportState(nextImport);
     if (nextImport.lastImport && !nextImport.error) {
-      const constraints = getPatternLabelConstraints(nextImport.lastImport.pattern.rows);
+      const nextRows = nextImport.lastImport.pattern.rows;
+      if (patternRows) {
+        const reconciled = reconcileOutlines(outlines, patternRows, nextRows);
+        setOutlines(reconciled.outlines);
+        setChangedOutlinedRows(reconciled.changedOutlinedRows);
+        setOutlineSession(undefined);
+      }
+      const constraints = getPatternLabelConstraints(nextRows);
       setLayout(({ preferred }) => resolveChartLayout(preferred, constraints));
     }
   }
@@ -139,7 +213,7 @@ function App() {
             aria-describedby="new-pattern-description"
           >
             <h2 id="new-pattern-heading">Start a New Pattern?</h2>
-            <p id="new-pattern-description">This discards the current Pattern, paste, and Swatch edits. Your layout and grouping preferences will carry forward.</p>
+            <p id="new-pattern-description">This discards the current Pattern, paste, Swatch edits, and Outlines. Your layout and grouping preferences will carry forward.</p>
             <div className="import-actions">
               <button type="button" className="secondary-button" onClick={() => newPatternDialog.current?.close()}>Cancel</button>
               <button type="button" onClick={startNewPattern}>Discard and start New Pattern</button>
@@ -159,6 +233,13 @@ function App() {
           {pattern && <h3 className="pattern-name">{pattern.name}</h3>}
           <div role="status">
             {lastImport?.swatchWarning && <p className="swatch-warning">{lastImport.swatchWarning}</p>}
+          </div>
+          <div role="status">
+            {changedOutlinedRows.length > 0 && (
+              <p className="outline-warning">
+                Outlines were cleared from changed Crochet {changedOutlinedRows.length === 1 ? "Row" : "Rows"} {changedOutlinedRows.join(", ")}.
+              </p>
+            )}
           </div>
           <div role="status">
             {shoppingListDiscrepancies.length > 0 && (
@@ -207,8 +288,30 @@ function App() {
       </div>
       {lastImport && pattern && grouping?.ok && (
         <div className="chart-workspace">
-          <aside className="import-panel chart-sidebar" aria-labelledby="customization-heading" tabIndex={0}>
+          <aside className="import-panel chart-sidebar" ref={chartSidebar} aria-labelledby="customization-heading" tabIndex={0}>
             <h2 id="customization-heading">Chart customization</h2>
+            <details
+              className="customization-group outline-panel"
+              ref={outlinePanel}
+              onKeyDown={cancelOutlineOnEscape}
+              open
+            >
+              <summary>Bead Group Outline</summary>
+              <div className="customization-fields">
+                <p className="outline-prompt">Select a Bead Group in a Chart Preview to edit its Outline.</p>
+                {outlineSession && selectedRow && selectedGroup && (
+                  <OutlineControls
+                    key={selectedGroup.id}
+                    description={describeBeadGroup(selectedRow.number, selectedPosition, formatBeadGroupLabel(selectedGroup, indicatorBeadLetter))}
+                    color={outlines[selectedGroup.id]}
+                    dock={outlineSession.dock}
+                    inputRef={outlineInput}
+                    onChange={(color) => changeOutline(selectedGroup.id, color)}
+                    onCancel={() => finishOutlineEditing(true)}
+                  />
+                )}
+              </div>
+            </details>
             <details className="customization-group" open>
               <summary>Section grouping</summary>
               <div className="customization-fields">
@@ -282,7 +385,7 @@ function App() {
               </div>
             </details>
           </aside>
-          <section className="import-panel chart-panel" aria-labelledby="preview-heading">
+          <section className="import-panel chart-panel" aria-labelledby="preview-heading" onKeyDown={cancelOutlineOnEscape}>
             <h2 id="preview-heading">Chart Previews</h2>
             <div role="status">
               {hasPendingSource && (
@@ -306,6 +409,8 @@ function App() {
                 settings={previewSettings}
                 colors={pattern.colors}
                 indicatorBeadLetter={indicatorBeadLetter}
+                outlines={outlines}
+                selection={{ groupId: selectedGroupId, buttonRef: selectedGroupButton, onSelect: editBeadGroup }}
               />
             ))}
           </section>
