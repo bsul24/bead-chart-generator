@@ -116,6 +116,7 @@ export function layoutStringingChart(
       const groups = row.groups.slice(start, start + groupsPerLine).map((group, index) => ({
         group,
         label: formatBeadGroupLabel(group, indicatorBeadLetter),
+        position: start + index + 1,
         x: groupLeft + index * (groupWidth + groupGap),
       }));
       lines.push({ y, groups });

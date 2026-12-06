@@ -1,7 +1,9 @@
-import { Fragment } from "react";
+import { Fragment, type Ref } from "react";
+import { describeBeadGroup } from "./lib/bead-group-label";
+import type { BeadGroupOutlines } from "./lib/bead-group-outlines";
 import { layoutStringingChart } from "./lib/chart-layout";
 import { chartConfig, defaultChartLayoutSettings, type ChartLayoutSettings } from "./lib/chart-layout-settings";
-import { chartTypography } from "./lib/chart-typography";
+import { beadGroupClearance, chartTypography } from "./lib/chart-typography";
 import type { StringingSection } from "./lib/stringing-sections";
 import { getSwatch, previewPlaceholderFill } from "./lib/swatches";
 import type { Pattern } from "./types/pattern";
@@ -21,14 +23,24 @@ export default function StringingChart({
   settings = defaultChartLayoutSettings,
   colors,
   indicatorBeadLetter,
+  outlines,
+  selection,
 }: {
   section: StringingSection;
   settings?: ChartLayoutSettings;
   colors: Pattern["colors"];
   indicatorBeadLetter?: string;
+  outlines?: Readonly<BeadGroupOutlines>;
+  selection?: {
+    groupId?: string;
+    buttonRef?: Ref<HTMLButtonElement>;
+    onSelect: (groupId: string, button: HTMLButtonElement, fromKeyboard: boolean) => void;
+  };
 }) {
   const { groupWidth, groupHeight, groupLabelFontSize } = settings;
   const { groupRadius, arrowheadSize, arrowStrokeWidth } = chartConfig;
+  const outlineWidth = beadGroupClearance.maxOutlineInset;
+  const outlineOffset = outlineWidth / 2;
   const { rows, width, height, rowLabelX, start, end } = layoutStringingChart(section, settings, indicatorBeadLetter);
   const arrowheadX = start.arrowEndX - arrowheadSize;
   const arrowhead = `M ${arrowheadX} ${start.y - arrowheadSize} L ${start.arrowEndX} ${start.y} L ${arrowheadX} ${start.y + arrowheadSize}`;
@@ -68,6 +80,7 @@ export default function StringingChart({
                 <Fragment key={line.y}>
                   {line.groups.map(({ group, label, x }) => {
                     const { fill } = getSwatch(colors[group.color]);
+                    const outline = outlines?.[group.id];
                     return (
                       <g key={group.id}>
                         <rect
@@ -78,6 +91,18 @@ export default function StringingChart({
                           rx={groupRadius}
                           fill={fill ?? previewPlaceholderFill}
                         />
+                        {outline && (
+                          <rect
+                            x={x + outlineOffset}
+                            y={line.y + outlineOffset}
+                            width={groupWidth - outlineWidth}
+                            height={groupHeight - outlineWidth}
+                            rx={groupRadius - outlineOffset}
+                            fill="none"
+                            stroke={outline}
+                            strokeWidth={outlineWidth}
+                          />
+                        )}
                         <text
                           x={x + groupWidth / 2}
                           y={line.y + groupHeight / 2 + chartTypography.beadGroupBaselineOffsetEm * groupLabelFontSize}
@@ -98,6 +123,22 @@ export default function StringingChart({
           ))}
           <text x={end.x} y={end.y} textAnchor="end">End here</text>
         </svg>
+        {selection && rows.flatMap((row) => row.lines.flatMap((line) => line.groups.map(
+          ({ group, label, position, x }) => (
+            <button
+              key={group.id}
+              ref={selection.groupId === group.id ? selection.buttonRef : undefined}
+              type="button"
+              className="bead-group-select"
+              aria-label={describeBeadGroup(row.number, position, label)}
+              aria-pressed={selection.groupId === group.id}
+              style={{ left: x, top: line.y, width: groupWidth, height: groupHeight, borderRadius: groupRadius }}
+              onClick={(event) => selection.onSelect(group.id, event.currentTarget, event.detail === 0)}
+            >
+              {selection.groupId === group.id && <span className="bead-group-selection-marker" aria-hidden="true" />}
+            </button>
+          ),
+        )))}
       </div>
     </article>
   );

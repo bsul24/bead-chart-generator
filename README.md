@@ -1,5 +1,7 @@
 # React + TypeScript + Vite
 
+Run the Outline editor browser regressions with `npm run test:browser`. Install the test browser once with `npx playwright-core install chromium`.
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:
