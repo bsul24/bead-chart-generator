@@ -176,83 +176,110 @@ function App() {
         </section>
       </div>
       {lastImport && pattern && grouping?.ok && (
-        <section className="import-panel chart-panel" aria-labelledby="preview-heading">
-          <h2 id="preview-heading">Chart Previews</h2>
-          {hasPendingSource && (
-            <p className="pending-source">These charts show the last successfully imported Pattern.</p>
-          )}
-          <div className="section-settings">
-            <div className="section-size">
-              <label htmlFor="rows-per-section">Crochet Rows per Stringing Section</label>
-              <input
-                id="rows-per-section"
-                type="text"
-                inputMode="numeric"
-                value={rowsPerSectionInput}
-                aria-invalid={sectionSizeError ? true : undefined}
-                aria-describedby={sectionSizeError ? "section-size-error" : undefined}
-                onChange={(event) => changeRowsPerSection(event.currentTarget.value)}
-              />
+        <div className="chart-workspace">
+          <aside className="import-panel chart-sidebar" aria-labelledby="customization-heading" tabIndex={0}>
+            <h2 id="customization-heading">Chart customization</h2>
+            <details className="customization-group" open>
+              <summary>Section grouping</summary>
+              <div className="customization-fields">
+                <div className="section-size">
+                  <label htmlFor="rows-per-section">Crochet Rows per Stringing Section</label>
+                  <input
+                    id="rows-per-section"
+                    type="text"
+                    inputMode="numeric"
+                    value={rowsPerSectionInput}
+                    aria-invalid={sectionSizeError ? true : undefined}
+                    aria-describedby={sectionSizeError ? "section-size-error" : undefined}
+                    onChange={(event) => changeRowsPerSection(event.currentTarget.value)}
+                  />
+                </div>
+                <label className="merge-section">
+                  <input
+                    type="checkbox"
+                    checked={sectionSettings.mergeFinalPartialSection}
+                    onChange={(event) => {
+                      const mergeFinalPartialSection = event.currentTarget.checked;
+                      setSectionSettings((settings) => ({ ...settings, mergeFinalPartialSection }));
+                    }}
+                  />
+                  Merge final partial section
+                </label>
+                {sectionSizeError && (
+                  <p className="import-error" id="section-size-error" role="alert">
+                    {sectionSizeError} Using the last valid setting of {sectionSettings.rowsPerSection}.
+                  </p>
+                )}
+              </div>
+            </details>
+            <details className="customization-group">
+              <summary>Indicator Beads</summary>
+              <div className="customization-fields indicator-bead-setting">
+                <label htmlFor="indicator-bead-letter">Indicator Bead Letter</label>
+                <select
+                  id="indicator-bead-letter"
+                  value={indicatorBeadLetter ?? ""}
+                  onChange={(event) => changeIndicatorBeadLetter(event.currentTarget.value)}
+                >
+                  <option value="">None</option>
+                  {beadLetters.map((letter) => <option key={letter}>{letter}</option>)}
+                </select>
+              </div>
+            </details>
+            <details className="customization-group">
+              <summary>Chart Layout</summary>
+              <div className="customization-fields">
+                {previewSettings && (
+                  <ChartLayoutControls
+                    key={lastImport.source}
+                    settings={previewSettings}
+                    constraints={labelConstraints}
+                    isSuggestion={recovery?.kind === "suggestion"}
+                    onChange={changeLayout}
+                    onReset={resetLayout}
+                    onApplySuggestion={applySuggestedLayout}
+                  />
+                )}
+                {recovery?.kind === "conflict" && (
+                  <button type="button" onClick={resetLayout}>Reset layout</button>
+                )}
+              </div>
+            </details>
+            <details className="customization-group">
+              <summary>Swatches</summary>
+              <div className="customization-fields">
+                <SwatchControls letters={beadLetters} colors={pattern.colors} onChange={changeSwatch} />
+              </div>
+            </details>
+          </aside>
+          <section className="import-panel chart-panel" aria-labelledby="preview-heading">
+            <h2 id="preview-heading">Chart Previews</h2>
+            <div role="status">
+              {hasPendingSource && (
+                <p className="pending-source">These charts show the last successfully imported Pattern.</p>
+              )}
+              {recovery?.kind === "suggestion" && (
+                <p className="pending-source">
+                  These charts use a temporary layout. Open Chart Layout to apply it and replace your preferred settings.
+                </p>
+              )}
             </div>
-            <label className="merge-section">
-              <input
-                type="checkbox"
-                checked={sectionSettings.mergeFinalPartialSection}
-                onChange={(event) => {
-                  const mergeFinalPartialSection = event.currentTarget.checked;
-                  setSectionSettings((settings) => ({ ...settings, mergeFinalPartialSection }));
-                }}
-              />
-              Merge final partial section
-            </label>
-            <div className="indicator-bead-setting">
-              <label htmlFor="indicator-bead-letter">Indicator Bead Letter</label>
-              <select
-                id="indicator-bead-letter"
-                value={indicatorBeadLetter ?? ""}
-                onChange={(event) => changeIndicatorBeadLetter(event.currentTarget.value)}
-              >
-                <option value="">None</option>
-                {beadLetters.map((letter) => <option key={letter}>{letter}</option>)}
-              </select>
-            </div>
-          </div>
-          {sectionSizeError && (
-            <p className="import-error" id="section-size-error" role="alert">
-              {sectionSizeError} Using the last valid setting of {sectionSettings.rowsPerSection}.
-            </p>
-          )}
-          {previewSettings && (
-            <ChartLayoutControls
-              key={lastImport.source}
-              settings={previewSettings}
-              constraints={labelConstraints}
-              isSuggestion={recovery?.kind === "suggestion"}
-              onChange={changeLayout}
-              onReset={resetLayout}
-              onApplySuggestion={applySuggestedLayout}
-            />
-          )}
-          {recovery?.kind === "conflict" && (
-            <fieldset className="chart-layout-settings">
-              <legend>Chart Layout Settings</legend>
+            {recovery?.kind === "conflict" && (
               <p className="import-error" role="alert">
-                {recovery.message} Reset layout to try the default settings.
+                {recovery.message} Open Chart Layout and use Reset layout to try the default settings.
               </p>
-              <button type="button" onClick={resetLayout}>Reset layout</button>
-            </fieldset>
-          )}
-          <SwatchControls letters={beadLetters} colors={pattern.colors} onChange={changeSwatch} />
-          {previewSettings && grouping.sections.map((section) => (
-            <StringingChart
-              key={section.number}
-              section={section}
-              settings={previewSettings}
-              colors={pattern.colors}
-              indicatorBeadLetter={indicatorBeadLetter}
-            />
-          ))}
-        </section>
+            )}
+            {previewSettings && grouping.sections.map((section) => (
+              <StringingChart
+                key={section.number}
+                section={section}
+                settings={previewSettings}
+                colors={pattern.colors}
+                indicatorBeadLetter={indicatorBeadLetter}
+              />
+            ))}
+          </section>
+        </div>
       )}
     </main>
   );
