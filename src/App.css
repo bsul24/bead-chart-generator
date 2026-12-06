@@ -71,6 +71,36 @@
   background: #104a3b;
 }
 
+.import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  margin-top: 1rem;
+}
+
+.import-actions button {
+  margin-top: 0;
+}
+
+.import-panel .secondary-button {
+  background: #f2f5f2;
+  color: #192d2a;
+  box-shadow: inset 0 0 0 1px #80958a;
+}
+
+.import-panel .secondary-button:hover {
+  background: #e6eee8;
+}
+
+.new-pattern-dialog {
+  width: min(28rem, calc(100% - 2rem));
+  color: inherit;
+}
+
+.new-pattern-dialog::backdrop {
+  background: rgb(25 45 42 / 55%);
+}
+
 .import-panel .import-error,
 .import-panel .pending-source,
 .import-panel .swatch-warning,
