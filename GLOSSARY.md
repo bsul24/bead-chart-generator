@@ -7,6 +7,12 @@ The designer is preparing bead-crochet patterns for future sale. Generated mater
 **Pattern**
 A named bead-crochet design with ordered **Crochet Rows** and any accompanying design details.
 
+**New Pattern**
+The designer's explicit choice to clear the current Pattern work and start a fresh import while keeping layout and grouping preferences.
+
+**Re-import**
+A correction to the source of the current **Pattern** that carries forward eligible chart customizations.
+
 **Worksheet**
 A formatted document the designer provides to customers for a bead-crochet pattern.
 
@@ -39,6 +45,9 @@ The interactive on-screen representation of a **Stringing Chart**.
 
 **Chart Layout Settings**
 The shared presentation settings for all **Stringing Charts** in a **Pattern**, including one font size used by every **Bead Group Label**.
+
+**Layout and Grouping Preferences**
+The designer's preferred **Chart Layout Settings**, rows per **Stringing Section**, and choice of whether to merge the final partial section.
 
 **Visual Preview**
 A full-pattern view with one cell per bead and blank cells showing skipped stitch positions where needed.
