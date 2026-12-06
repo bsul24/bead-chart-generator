@@ -1,6 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import ChartLayoutControls from "./ChartLayoutControls";
-import { defaultChartLayoutSettings } from "./lib/chart-layout-settings";
+import { getPatternLabelConstraints } from "./lib/chart-layout";
+import { resolveChartLayout, type ChartLayoutChoice } from "./lib/chart-layout-recovery";
+import { defaultChartLayoutSettings, type ChartLayoutSettings } from "./lib/chart-layout-settings";
 import { importPattern, type PatternImportState } from "./lib/pattern-import";
 import { findShoppingListDiscrepancies } from "./lib/shopping-list";
 import { defaultSectionSettings, deriveStringingSections, getRowsPerSectionError } from "./lib/stringing-sections";
@@ -15,8 +17,12 @@ function App() {
   const [sectionSettings, setSectionSettings] = useState(defaultSectionSettings);
   const [rowsPerSectionInput, setRowsPerSectionInput] = useState(String(defaultSectionSettings.rowsPerSection));
   const [sectionSizeError, setSectionSizeError] = useState<string>();
-  const [layoutSettings, setLayoutSettings] = useState(defaultChartLayoutSettings);
+  const [layout, setLayout] = useState<ChartLayoutChoice>({ preferred: defaultChartLayoutSettings });
   const pattern = lastImport?.pattern;
+  const patternRows = pattern?.rows;
+  const labelConstraints = useMemo(() => getPatternLabelConstraints(patternRows ?? []), [patternRows]);
+  const recovery = layout.recovery;
+  const previewSettings = recovery?.kind === "conflict" ? undefined : recovery?.settings ?? layout.preferred;
   const beadLetters = pattern ? getBeadLetters(pattern.rows) : [];
   const indicatorBeadLetter = lastImport?.indicatorBeadLetter;
   const shoppingListDiscrepancies = pattern ? findShoppingListDiscrepancies(pattern) : [];
@@ -25,7 +31,28 @@ function App() {
 
   function submitPattern(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setImportState((current) => importPattern(source, current.lastImport));
+    const nextImport = importPattern(source, lastImport);
+    setImportState(nextImport);
+    if (nextImport.lastImport && !nextImport.error) {
+      const constraints = getPatternLabelConstraints(nextImport.lastImport.pattern.rows);
+      setLayout(({ preferred }) => resolveChartLayout(preferred, constraints));
+    }
+  }
+
+  function changeLayout(settings: ChartLayoutSettings) {
+    setLayout(({ preferred, recovery }) => recovery
+      ? { preferred, recovery: { kind: "suggestion", settings } }
+      : { preferred: settings });
+  }
+
+  function resetLayout() {
+    setLayout(({ preferred }) => resolveChartLayout(preferred, labelConstraints, defaultChartLayoutSettings));
+  }
+
+  function applySuggestedLayout() {
+    setLayout((current) => current.recovery?.kind === "suggestion"
+      ? { preferred: current.recovery.settings }
+      : current);
   }
 
   function changeRowsPerSection(value: string) {
@@ -148,7 +175,7 @@ function App() {
           )}
         </section>
       </div>
-      {pattern && grouping?.ok && (
+      {lastImport && pattern && grouping?.ok && (
         <section className="import-panel chart-panel" aria-labelledby="preview-heading">
           <h2 id="preview-heading">Chart Previews</h2>
           {hasPendingSource && (
@@ -195,13 +222,32 @@ function App() {
               {sectionSizeError} Using the last valid setting of {sectionSettings.rowsPerSection}.
             </p>
           )}
-          <ChartLayoutControls settings={layoutSettings} onChange={setLayoutSettings} />
+          {previewSettings && (
+            <ChartLayoutControls
+              key={lastImport.source}
+              settings={previewSettings}
+              constraints={labelConstraints}
+              isSuggestion={recovery?.kind === "suggestion"}
+              onChange={changeLayout}
+              onReset={resetLayout}
+              onApplySuggestion={applySuggestedLayout}
+            />
+          )}
+          {recovery?.kind === "conflict" && (
+            <fieldset className="chart-layout-settings">
+              <legend>Chart Layout Settings</legend>
+              <p className="import-error" role="alert">
+                {recovery.message} Reset layout to try the default settings.
+              </p>
+              <button type="button" onClick={resetLayout}>Reset layout</button>
+            </fieldset>
+          )}
           <SwatchControls letters={beadLetters} colors={pattern.colors} onChange={changeSwatch} />
-          {grouping.sections.map((section) => (
+          {previewSettings && grouping.sections.map((section) => (
             <StringingChart
               key={section.number}
               section={section}
-              settings={layoutSettings}
+              settings={previewSettings}
               colors={pattern.colors}
               indicatorBeadLetter={indicatorBeadLetter}
             />
