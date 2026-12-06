@@ -7,8 +7,7 @@ export default function SwatchControls({ letters, colors, onChange }: {
   onChange: (letter: string, input: string) => void;
 }) {
   return (
-    <fieldset className="swatch-controls">
-      <legend>Swatches</legend>
+    <>
       <p id="swatch-help">Paste or type a hex code for each Bead Letter. Blank or invalid entries use a placeholder in the previews.</p>
       <div className="swatch-list">
         {letters.map((letter) => {
@@ -37,13 +36,13 @@ export default function SwatchControls({ letters, colors, onChange }: {
                   onChange={(event) => onChange(letter, event.currentTarget.value)}
                 />
               </div>
-              <small id={statusId} className={status === "invalid" ? "swatch-error" : undefined}>
+              <small id={statusId} role="status" className={status === "invalid" ? "swatch-error" : undefined}>
                 {status === "invalid" ? "Use #RGB or #RRGGBB." : status === "unassigned" ? "Unassigned" : null}
               </small>
             </div>
           );
         })}
       </div>
-    </fieldset>
+    </>
   );
 }

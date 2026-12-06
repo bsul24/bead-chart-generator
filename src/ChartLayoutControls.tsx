@@ -50,13 +50,7 @@ export default function ChartLayoutControls({
   }
 
   return (
-    <fieldset className="chart-layout-settings">
-      <legend>Chart Layout Settings</legend>
-      {isSuggestion && (
-        <p className="pending-source" role="status">
-          These charts use a temporary layout. Apply it to replace your preferred Chart Layout Settings.
-        </p>
-      )}
+    <>
       <p>Sliders update the previews immediately. Typed values update the preview on Enter or when you leave the field.</p>
       <div className="chart-layout-fields">
         {controls.map(({ key, label, min, max }) => {
@@ -120,6 +114,6 @@ export default function ChartLayoutControls({
           onReset();
         }}>Reset layout</button>
       </div>
-    </fieldset>
+    </>
   );
 }
