@@ -18,6 +18,20 @@ import StringingChart from "./StringingChart";
 import SwatchControls from "./SwatchControls";
 import "./App.css";
 
+type ImportWorkspace = PatternImportState & {
+  source: string;
+  layout: ChartLayoutChoice;
+  outlines: BeadGroupOutlines;
+  changedOutlinedRows: number[];
+};
+
+const emptyImportWorkspace: ImportWorkspace = {
+  source: "",
+  layout: { preferred: defaultChartLayoutSettings },
+  outlines: {},
+  changedOutlinedRows: [],
+};
+
 function App() {
   const sourceInput = useRef<HTMLTextAreaElement>(null);
   const newPatternDialog = useRef<HTMLDialogElement>(null);
@@ -26,15 +40,12 @@ function App() {
   const outlinePanel = useRef<HTMLDetailsElement>(null);
   const outlineInput = useRef<HTMLInputElement>(null);
   const selectedGroupButton = useRef<HTMLButtonElement>(null);
-  const [source, setSource] = useState("");
-  const [{ lastImport, error }, setImportState] = useState<PatternImportState>({});
+  const [workspace, setWorkspace] = useState(emptyImportWorkspace);
+  const { source, lastImport, error, layout, outlines, changedOutlinedRows } = workspace;
   const [sectionSettings, setSectionSettings] = useState(defaultSectionSettings);
   const [rowsPerSectionInput, setRowsPerSectionInput] = useState(String(defaultSectionSettings.rowsPerSection));
   const [sectionSizeError, setSectionSizeError] = useState<string>();
-  const [layout, setLayout] = useState<ChartLayoutChoice>({ preferred: defaultChartLayoutSettings });
-  const [outlines, setOutlines] = useState<BeadGroupOutlines>({});
   const [outlineSession, setOutlineSession] = useState<{ groupId: string; dock: "top" | "bottom" }>();
-  const [changedOutlinedRows, setChangedOutlinedRows] = useState<number[]>([]);
   const patternSession = useRef(0);
   const pendingDownloads = useRef(new Set<number | "all">());
   const [sectionDownloads, setSectionDownloads] = useState<Partial<Record<number, "working" | { error: string }>>>({});
@@ -156,11 +167,11 @@ function App() {
   }
 
   function changeOutline(groupId: string, color?: string) {
-    setOutlines((current) => {
-      const next = { ...current };
-      if (color) next[groupId] = color;
-      else delete next[groupId];
-      return next;
+    setWorkspace((current) => {
+      const outlines = { ...current.outlines };
+      if (color) outlines[groupId] = color;
+      else delete outlines[groupId];
+      return { ...current, outlines };
     });
     finishOutlineEditing(true);
   }
@@ -171,14 +182,10 @@ function App() {
     setSectionDownloads((current) => Object.fromEntries(
       Object.entries(current).filter(([, status]) => status === "working"),
     ));
-    setSource("");
-    setImportState({});
-    setOutlines({});
+    setWorkspace(({ layout }) => ({ ...emptyImportWorkspace, layout: { preferred: layout.preferred } }));
     setOutlineSession(undefined);
-    setChangedOutlinedRows([]);
     setRowsPerSectionInput(String(sectionSettings.rowsPerSection));
     setSectionSizeError(undefined);
-    setLayout(({ preferred }) => ({ preferred }));
     newPatternDialog.current?.close();
     sourceInput.current?.focus();
   }
@@ -186,34 +193,43 @@ function App() {
   function submitPattern(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const nextImport = importPattern(source, lastImport);
-    setImportState(nextImport);
-    if (nextImport.lastImport && !nextImport.error) {
-      const nextRows = nextImport.lastImport.pattern.rows;
-      if (patternRows) {
-        const reconciled = reconcileOutlines(outlines, patternRows, nextRows);
-        setOutlines(reconciled.outlines);
-        setChangedOutlinedRows(reconciled.changedOutlinedRows);
-        setOutlineSession(undefined);
-      }
-      const constraints = getPatternLabelConstraints(nextRows);
-      setLayout(({ preferred }) => resolveChartLayout(preferred, constraints));
+    if (nextImport.error || !nextImport.lastImport) {
+      setWorkspace({ ...workspace, error: nextImport.error });
+      return;
     }
+
+    const nextRows = nextImport.lastImport.pattern.rows;
+    const reconciled = reconcileOutlines(outlines, patternRows ?? [], nextRows);
+    setWorkspace({
+      source,
+      lastImport: nextImport.lastImport,
+      ...reconciled,
+      layout: resolveChartLayout(layout.preferred, getPatternLabelConstraints(nextRows)),
+    });
+    setOutlineSession(undefined);
   }
 
   function changeLayout(settings: ChartLayoutSettings) {
-    setLayout(({ preferred, recovery }) => recovery
-      ? { preferred, recovery: { kind: "suggestion", settings } }
-      : { preferred: settings });
+    setWorkspace((current) => ({
+      ...current,
+      layout: current.layout.recovery
+        ? { preferred: current.layout.preferred, recovery: { kind: "suggestion", settings } }
+        : { preferred: settings },
+    }));
   }
 
   function resetLayout() {
-    setLayout(({ preferred }) => resolveChartLayout(preferred, labelConstraints, defaultChartLayoutSettings));
+    setWorkspace((current) => ({
+      ...current,
+      layout: resolveChartLayout(current.layout.preferred, labelConstraints, defaultChartLayoutSettings),
+    }));
   }
 
   function applySuggestedLayout() {
-    setLayout((current) => current.recovery?.kind === "suggestion"
-      ? { preferred: current.recovery.settings }
-      : current);
+    setWorkspace((current) => {
+      const { recovery } = current.layout;
+      return recovery?.kind === "suggestion" ? { ...current, layout: { preferred: recovery.settings } } : current;
+    });
   }
 
   function changeRowsPerSection(value: string) {
@@ -228,7 +244,7 @@ function App() {
   }
 
   function changeSwatch(letter: string, input: string) {
-    setImportState((current) => {
+    setWorkspace((current) => {
       const lastImport = current.lastImport;
       if (!lastImport) return current;
       const { pattern } = lastImport;
@@ -243,7 +259,7 @@ function App() {
   }
 
   function changeIndicatorBeadLetter(value: string) {
-    setImportState((current) => {
+    setWorkspace((current) => {
       if (!current.lastImport) return current;
       return {
         ...current,
@@ -269,8 +285,8 @@ function App() {
               aria-invalid={error ? true : undefined}
               value={source}
               onChange={(event) => {
-                setSource(event.target.value);
-                setImportState((current) => current.error ? { lastImport: current.lastImport } : current);
+                const source = event.currentTarget.value;
+                setWorkspace((current) => ({ ...current, source, error: undefined }));
               }}
               spellCheck={false}
               rows={12}
