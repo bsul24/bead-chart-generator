@@ -26,7 +26,7 @@ export function resolveChartLayout(
     }
   }
 
-  const { widestLabel } = constraints;
+  const { widestLabel, labelGutter } = constraints;
   if (widestLabel) {
     // Try the preferred size first, keeping the other layout settings intact.
     for (let size = requested.groupLabelFontSize; size >= minimumBeadGroupLabelFontSize; size--) {
@@ -42,7 +42,7 @@ export function resolveChartLayout(
     }
 
     const { width } = getRequiredLabelSpace(widestLabel.advance, minimumBeadGroupLabelFontSize);
-    const available = getAvailableGroupWidth(requested.margin);
+    const available = getAvailableGroupWidth(requested.margin, labelGutter);
     if (width > available) {
       return {
         preferred,

@@ -39,7 +39,7 @@ test("retains the prior choice when Reset needs a temporary suggestion", () => {
 
   expect(resolveChartLayout(preferred, constraints, defaultChartLayoutSettings)).toEqual({
     preferred,
-    recovery: { kind: "suggestion", settings: { ...defaultChartLayoutSettings, groupWidth: 149 } },
+    recovery: { kind: "suggestion", settings: { ...defaultChartLayoutSettings, groupWidth: 181 } },
   });
   expect(resolveChartLayout(preferred, constraintsFor(1), defaultChartLayoutSettings))
     .toEqual({ preferred: defaultChartLayoutSettings });

@@ -1,6 +1,8 @@
 # React + TypeScript + Vite
 
-Run the Outline editor browser regressions with `npm run test:browser`. Install the test browser once with `npx playwright-core install chromium`.
+Run the Chart Preview, Outline editor, and PNG download browser regressions with `npm run test:browser`. Install the test browser once with `npx playwright-core install chromium`.
+
+Individual PNGs and PNGs inside the ZIP are exported at 6× the chart dimensions, with a fixed width of 4,656 pixels and a height that follows the chart content. In Canva, use **PDF Print** to retain chart sharpness. At about 15.59 inches wide in the tested template, the 6× PNG measured 299 PPI in PDF Print and 149 PPI in PDF Standard.
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 

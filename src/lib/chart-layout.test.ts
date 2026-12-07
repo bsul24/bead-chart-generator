@@ -129,15 +129,15 @@ test("accepts defaults, an exact one-group fit at a large margin, and the minimu
   expect(getChartLayoutError(defaultChartLayoutSettings, constraints)).toBeUndefined();
   expect(getChartLayoutError({ ...defaultChartLayoutSettings, groupWidth: 111, margin: 299 }, constraints)).toBeUndefined();
   expect(getChartLayoutError({
-    ...defaultChartLayoutSettings, groupWidth: 38,
+    ...defaultChartLayoutSettings, groupWidth: 44,
   }, constraints)).toBeUndefined();
 });
 
 test("offers the permitted bounds for all seven Chart Layout Settings at the defaults", () => {
   const settings = defaultChartLayoutSettings;
-  expect(getPermittedLayoutRange(settings, "groupWidth", constraints)).toEqual({ min: 38, max: 697 });
-  expect(getPermittedLayoutRange(settings, "groupHeight", constraints)).toEqual({ min: 19, max: 96 });
-  expect(getPermittedLayoutRange(settings, "groupLabelFontSize", constraints)).toEqual({ min: 10, max: 17 });
+  expect(getPermittedLayoutRange(settings, "groupWidth", constraints)).toEqual({ min: 44, max: 697 });
+  expect(getPermittedLayoutRange(settings, "groupHeight", constraints)).toEqual({ min: 23, max: 96 });
+  expect(getPermittedLayoutRange(settings, "groupLabelFontSize", constraints)).toEqual({ min: 10, max: 18 });
   expect(getPermittedLayoutRange(settings, "groupGap", constraints)).toEqual({ min: 3, max: 72 });
   expect(getPermittedLayoutRange(settings, "continuationGap", constraints)).toEqual({ min: 3, max: 16 });
   expect(getPermittedLayoutRange(settings, "rowGap", constraints)).toEqual({ min: 6, max: 96 });
@@ -155,8 +155,8 @@ test("updates dependent slider bounds using the other applied settings", () => {
     margin: 100,
   };
 
-  expect(getPermittedLayoutRange(settings, "groupWidth", constraints)).toEqual({ min: 45, max: 509 });
-  expect(getPermittedLayoutRange(settings, "groupLabelFontSize", constraints)).toEqual({ min: 10, max: 18 });
+  expect(getPermittedLayoutRange(settings, "groupWidth", constraints)).toEqual({ min: 44, max: 509 });
+  expect(getPermittedLayoutRange(settings, "groupLabelFontSize", constraints)).toEqual({ min: 10, max: 17 });
   expect(getPermittedLayoutRange(settings, "continuationGap", constraints)).toEqual({ min: 3, max: 21 });
   expect(getPermittedLayoutRange(settings, "rowGap", constraints)).toEqual({ min: 10, max: 96 });
   expect(getPermittedLayoutRange(settings, "margin", constraints)).toEqual({ min: 3, max: 129 });
@@ -179,25 +179,39 @@ test("all integer positions in a tight slider range are valid and its neighbors 
 test("reserves width for a possible Indicator Bead Label in a later Stringing Section", () => {
   const earlier = { number: 1, groups: [{ id: "short", count: 3, color: "I" }] };
   const later = { number: 2, groups: [{ id: "indicator", count: 6, color: "I" }] };
-  const settings = { ...defaultChartLayoutSettings, groupWidth: 37 };
+  const settings = { ...defaultChartLayoutSettings, groupWidth: 36, groupLabelFontSize: 13 };
 
   expect(getPermittedLayoutRange(settings, "groupLabelFontSize", getPatternLabelConstraints([earlier])))
-    .toEqual({ min: 10, max: 18 });
+    .toEqual({ min: 10, max: 17 });
   const constraints = getPatternLabelConstraints([earlier, later]);
   expect(getChartLayoutError(settings, constraints)?.message).toMatch(/\(6\)IB.*Crochet Row 2/);
-  expect(getPermittedLayoutRange({ ...settings, groupWidth: 38 }, "groupLabelFontSize", constraints))
+  expect(getPermittedLayoutRange({ ...settings, groupWidth: 37 }, "groupLabelFontSize", constraints))
     .toEqual({ min: 10, max: 13 });
 });
 
 test("enforces the Outline clearance at the width and height boundaries of a uniform label", () => {
-  const settings = { ...defaultChartLayoutSettings, groupWidth: 50, groupHeight: 24, groupLabelFontSize: 18 };
+  const settings = { ...defaultChartLayoutSettings, groupWidth: 48, groupHeight: 25, groupLabelFontSize: 18 };
 
   expect(getChartLayoutError(settings, constraints)).toBeUndefined();
   expect(getPermittedLayoutRange(settings, "groupLabelFontSize", constraints)).toEqual({ min: 10, max: 18 });
-  expect(getChartLayoutError({ ...settings, groupWidth: 49 }, constraints)?.fields).toEqual([
+  expect(getChartLayoutError({ ...settings, groupWidth: 47 }, constraints)?.fields).toEqual([
     "groupWidth", "groupLabelFontSize",
   ]);
-  expect(getChartLayoutError({ ...settings, groupHeight: 23 }, constraints)?.fields).toEqual([
+  expect(getChartLayoutError({ ...settings, groupHeight: 24 }, constraints)?.fields).toEqual([
     "groupHeight", "groupLabelFontSize",
   ]);
+});
+
+test("reserves a wider row-label gutter only when the Pattern has four-digit Crochet Rows", () => {
+  const section = sectionWithRowLengths(13);
+  const longSection = { ...section, rows: [{ ...section.rows[0], number: 1000 }] };
+  const { labelGutter } = getPatternLabelConstraints(longSection.rows);
+  const shortened = layoutStringingChart(section, defaultChartLayoutSettings, undefined, labelGutter);
+  const long = layoutStringingChart(longSection);
+
+  expect(long.rowLabelX).toBe(73);
+  expect(shortened.rowLabelX).toBe(long.rowLabelX);
+  expect(long.rows[0].lines.map(({ groups }) => groups.length)).toEqual([12, 1]);
+  expect(getPermittedLayoutRange(defaultChartLayoutSettings, "groupWidth", getPatternLabelConstraints(longSection.rows)).max)
+    .toBe(689);
 });
