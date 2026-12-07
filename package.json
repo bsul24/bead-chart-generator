@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:browser": "node --test tests/outline-editor.browser.mjs",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "verify": "npm test && npm run lint && npm run build && npm run test:browser && uv run --script scripts/generate-chart-glyphs.py --check"
   },
   "dependencies": {
     "fflate": "^0.8.3",

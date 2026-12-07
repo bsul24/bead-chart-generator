@@ -11,7 +11,21 @@ Turn Bead-n-String instructions into Stringing Charts for a Canva Worksheet.
 
 ## Development
 
-- Install dependencies with `npm ci` and start the app with `npm run dev`.
-- Run `npm test`, `npm run lint`, and `npm run build`.
-- Install Chromium with `npx playwright-core install chromium`, then run `npm run test:browser` for Chart Preview, Outline editor, and SVG download regressions.
-- Regenerate the checked-in glyph data with `uv run --script scripts/generate-chart-glyphs.py`. Add `--check` to verify it. The script pins the tooling and reads both [bundled Roboto faces](src/assets/fonts/README.md).
+Use the Node.js version in [`.nvmrc`](.nvmrc) (`nvm install` if you use nvm). Run `npm ci` to install dependencies and `npm run dev` to start the app.
+
+### Full automated verification
+
+Install the uv version pinned in the [GitHub Actions workflow](.github/workflows/verify.yml). Run the Python and Chromium setup commands from the repository root after `npm ci`.
+
+```sh
+uv python install
+npx playwright-core install chromium
+```
+
+On Linux, add `--with-deps` to the Chromium install command if system browser dependencies are missing. `uv python install` uses the version in [`.python-version`](.python-version).
+
+Run `npm run verify` locally. GitHub Actions uses the same fail-fast command on pull requests and pushes to `main`. It runs Vitest, ESLint, the build, Chromium regressions, and the generated glyph check.
+
+Regenerate the checked-in glyph data with `uv run --script scripts/generate-chart-glyphs.py`. The script pins its dependencies and reads both [bundled Roboto faces](src/assets/fonts/README.md).
+
+Keep designer references in the ignored `docs/examples/` directory. Record human Canva acceptance in [issue #11](https://github.com/bsul24/bead-chart-generator/issues/11).
