@@ -4,12 +4,6 @@ import { chartLayoutFields, type ChartLayoutSettings } from "./lib/chart-layout-
 
 type LayoutField = keyof ChartLayoutSettings;
 
-type NumericEdit = {
-  field: LayoutField;
-  text: string;
-  error?: string;
-};
-
 export default function ChartLayoutControls({
   settings,
   constraints,
@@ -25,39 +19,36 @@ export default function ChartLayoutControls({
   onReset: () => void;
   onApplySuggestion: () => void;
 }) {
-  const [edit, setEdit] = useState<NumericEdit>();
+  const [drafts, setDrafts] = useState<Partial<Record<LayoutField, string>>>({});
   const controls = useMemo(() => chartLayoutFields.map(({ key, label }) => ({
     key,
     label,
     ...getPermittedLayoutRange(settings, key, constraints),
   })), [settings, constraints]);
 
-  function updatePreview(next: ChartLayoutSettings) {
-    setEdit(undefined);
-    onChange(next);
+  function applyNumericValue(field: LayoutField, value: number) {
+    const next = { ...settings, [field]: value };
+    if (getChartLayoutError(next, constraints)) return;
+    if (value !== settings[field]) onChange(next);
   }
 
-  function completeEdit(field: LayoutField, value: number) {
-    if (edit?.field !== field) return;
-
-    const next = { ...settings, [field]: value };
-    const error = getChartLayoutError(next, constraints);
-    if (error) {
-      setEdit({ ...edit, error: error.message });
-      return;
-    }
-    updatePreview(next);
+  function clearDraft(field: LayoutField) {
+    setDrafts((current) => current[field] === undefined ? current : { ...current, [field]: undefined });
   }
 
   return (
     <>
-      <p>Sliders update the previews immediately. Typed values update the preview on Enter or when you leave the field.</p>
+      <p>Sliders and valid numeric edits update the previews immediately.</p>
       <div className="chart-layout-fields">
         {controls.map(({ key, label, min, max }) => {
-          const fieldEdit = edit?.field === key ? edit : undefined;
+          const draft = drafts[key];
+          const draftValue = draft ? Number(draft) : NaN;
+          const error = draft === undefined ? undefined : getChartLayoutError({ ...settings, [key]: draftValue }, constraints);
+          const awaitingApply = draft !== undefined && !error && draftValue !== settings[key];
           const inputId = `chart-${key}`;
           const labelId = `${inputId}-label`;
           const rangeId = `${inputId}-range`;
+          const feedbackId = `${inputId}-feedback`;
           return (
             <div className="chart-layout-field" key={key}>
               <label id={labelId} htmlFor={inputId}>{label}</label>
@@ -70,7 +61,10 @@ export default function ChartLayoutControls({
                   value={settings[key]}
                   aria-labelledby={labelId}
                   aria-describedby={rangeId}
-                  onChange={(event) => updatePreview({ ...settings, [key]: event.currentTarget.valueAsNumber })}
+                  onChange={(event) => {
+                    clearDraft(key);
+                    onChange({ ...settings, [key]: event.currentTarget.valueAsNumber });
+                  }}
                 />
                 <input
                   id={inputId}
@@ -79,38 +73,45 @@ export default function ChartLayoutControls({
                   min={min}
                   max={max}
                   step={1}
-                  value={fieldEdit?.text ?? settings[key]}
-                  aria-invalid={fieldEdit?.error ? true : undefined}
-                  aria-describedby={fieldEdit?.error ? `${rangeId} chart-layout-error` : rangeId}
-                  onChange={(event) => setEdit({ field: key, text: event.currentTarget.value })}
-                  onBlur={(event) => completeEdit(key, event.currentTarget.valueAsNumber)}
+                  value={draft ?? settings[key]}
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={error || awaitingApply ? `${rangeId} ${feedbackId}` : rangeId}
+                  onChange={(event) => {
+                    const { value, valueAsNumber } = event.currentTarget;
+                    setDrafts((current) => ({ ...current, [key]: value }));
+                    applyNumericValue(key, valueAsNumber);
+                  }}
+                  onBlur={(event) => {
+                    if (event.currentTarget.valueAsNumber === settings[key]) clearDraft(key);
+                  }}
                   onKeyDown={(event) => {
                     if (event.key === "Enter") {
                       event.preventDefault();
-                      completeEdit(key, event.currentTarget.valueAsNumber);
+                      applyNumericValue(key, event.currentTarget.valueAsNumber);
                     }
                   }}
                 />
               </div>
               <small id={rangeId}>Allowed range {min} to {max}</small>
+              {error && (
+                <p id={feedbackId} className="import-error" role="alert">
+                  {error.message} The preview still uses the {isSuggestion ? "temporary layout" : "last valid applied settings"}.
+                </p>
+              )}
+              {awaitingApply && <p id={feedbackId} role="status">Press Enter to apply this value.</p>}
             </div>
           );
         })}
       </div>
-      {edit?.error && (
-        <p id="chart-layout-error" className="import-error" role="alert">
-          {edit.error} The preview still uses the {isSuggestion ? "temporary layout" : "last valid applied settings"}.
-        </p>
-      )}
       <div className="chart-layout-actions">
         {isSuggestion && (
           <button type="button" onClick={() => {
-            setEdit(undefined);
+            setDrafts({});
             onApplySuggestion();
           }}>Apply suggested layout</button>
         )}
         <button type="button" onClick={() => {
-          setEdit(undefined);
+          setDrafts({});
           onReset();
         }}>Reset layout</button>
       </div>

@@ -1,15 +1,18 @@
-import { useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import ChartLayoutControls from "./ChartLayoutControls";
 import { describeBeadGroup, formatBeadGroupLabel } from "./lib/bead-group-label";
 import { reconcileOutlines, type BeadGroupOutlines } from "./lib/bead-group-outlines";
+import { loadChartFonts } from "./lib/chart-fonts";
 import { getPatternLabelConstraints } from "./lib/chart-layout";
 import { resolveChartLayout, type ChartLayoutChoice } from "./lib/chart-layout-recovery";
 import { defaultChartLayoutSettings, type ChartLayoutSettings } from "./lib/chart-layout-settings";
+import { ChartArchiveError, downloadChartSvg, downloadChartSvgArchive } from "./lib/chart-downloads";
+import { ChartSvgError } from "./lib/chart-svg";
 import { importPattern, type PatternImportState } from "./lib/pattern-import";
 import { findShoppingListDiscrepancies } from "./lib/shopping-list";
 import { defaultSectionSettings, deriveStringingSections, getRowsPerSectionError } from "./lib/stringing-sections";
-import { getBeadLetters } from "./lib/swatches";
+import { getBeadLetters, getSwatch } from "./lib/swatches";
 import OutlineControls from "./OutlineControls";
 import StringingChart from "./StringingChart";
 import SwatchControls from "./SwatchControls";
@@ -19,6 +22,7 @@ function App() {
   const sourceInput = useRef<HTMLTextAreaElement>(null);
   const newPatternDialog = useRef<HTMLDialogElement>(null);
   const chartSidebar = useRef<HTMLElement>(null);
+  const chartPanel = useRef<HTMLElement>(null);
   const outlinePanel = useRef<HTMLDetailsElement>(null);
   const outlineInput = useRef<HTMLInputElement>(null);
   const selectedGroupButton = useRef<HTMLButtonElement>(null);
@@ -31,12 +35,28 @@ function App() {
   const [outlines, setOutlines] = useState<BeadGroupOutlines>({});
   const [outlineSession, setOutlineSession] = useState<{ groupId: string; dock: "top" | "bottom" }>();
   const [changedOutlinedRows, setChangedOutlinedRows] = useState<number[]>([]);
+  const patternSession = useRef(0);
+  const pendingDownloads = useRef(new Set<number | "all">());
+  const [sectionDownloads, setSectionDownloads] = useState<Partial<Record<number, "working" | { error: string }>>>({});
+  const [batchDownload, setBatchDownload] = useState<{ progress: string } | { error: string }>();
+  const [chartFonts, setChartFonts] = useState<"loading" | "ready" | "failed">("loading");
+  useEffect(() => {
+    let active = true;
+    void loadChartFonts().then(
+      () => { if (active) setChartFonts("ready"); },
+      () => { if (active) setChartFonts("failed"); },
+    );
+    return () => { active = false; };
+  }, []);
   const pattern = lastImport?.pattern;
   const patternRows = pattern?.rows;
   const labelConstraints = useMemo(() => getPatternLabelConstraints(patternRows ?? []), [patternRows]);
   const recovery = layout.recovery;
   const previewSettings = recovery?.kind === "conflict" ? undefined : recovery?.settings ?? layout.preferred;
   const beadLetters = pattern ? getBeadLetters(pattern.rows) : [];
+  const allSwatchesValid = pattern && beadLetters.every((letter) => getSwatch(pattern.colors[letter]).status === "assigned");
+  const svgExportEnabled = Boolean(allSwatchesValid && !recovery && chartFonts === "ready");
+  const batchInProgress = Boolean(batchDownload && "progress" in batchDownload);
   const indicatorBeadLetter = lastImport?.indicatorBeadLetter;
   const selectedGroupId = outlineSession?.groupId;
   const selectedRow = selectedGroupId && patternRows?.find((row) =>
@@ -46,6 +66,56 @@ function App() {
   const shoppingListDiscrepancies = pattern ? findShoppingListDiscrepancies(pattern) : [];
   const grouping = pattern && deriveStringingSections(pattern.rows, sectionSettings);
   const hasPendingSource = lastImport && source !== lastImport.source;
+
+  async function downloadSection(artwork: SVGSVGElement, number: number) {
+    if (!pattern || !svgExportEnabled || pendingDownloads.current.has(number)) return;
+    const session = patternSession.current;
+    pendingDownloads.current.add(number);
+    setSectionDownloads((current) => ({ ...current, [number]: "working" }));
+
+    let error: string | undefined;
+    try {
+      await downloadChartSvg(artwork, pattern.name, number);
+    } catch (cause) {
+      if (session === patternSession.current) {
+        error = cause instanceof ChartSvgError ? cause.message : "Try downloading again.";
+      }
+    } finally {
+      pendingDownloads.current.delete(number);
+      setSectionDownloads((current) => {
+        const next = { ...current };
+        if (error) next[number] = { error };
+        else delete next[number];
+        return next;
+      });
+    }
+  }
+
+  async function downloadAllCharts() {
+    if (!pattern || !grouping?.ok || !svgExportEnabled || pendingDownloads.current.has("all")) return;
+    const session = patternSession.current;
+    pendingDownloads.current.add("all");
+    setBatchDownload({ progress: "Preparing chart artwork…" });
+    try {
+      const charts = chartPanel.current?.querySelectorAll<SVGSVGElement>("svg[data-section-number]");
+      if (charts?.length !== grouping.sections.length) {
+        throw new ChartArchiveError("The Chart Previews are still loading. Try downloading all SVGs again.");
+      }
+      await downloadChartSvgArchive(
+        Array.from(charts, (svg, index) => ({ svg, number: grouping.sections[index].number })),
+        pattern.name,
+        (current, total) => setBatchDownload({ progress: `Generating SVG ${current} of ${total}…` }),
+      );
+      setBatchDownload(undefined);
+    } catch (error) {
+      const message = error instanceof ChartArchiveError
+        ? error.message
+        : "Could not build the ZIP archive. Try downloading all SVGs again.";
+      setBatchDownload(session === patternSession.current ? { error: message } : undefined);
+    } finally {
+      pendingDownloads.current.delete("all");
+    }
+  }
 
   function finishOutlineEditing(restoreFocus: boolean) {
     setOutlineSession(undefined);
@@ -96,6 +166,11 @@ function App() {
   }
 
   function startNewPattern() {
+    patternSession.current += 1;
+    setBatchDownload((current) => current && "progress" in current ? current : undefined);
+    setSectionDownloads((current) => Object.fromEntries(
+      Object.entries(current).filter(([, status]) => status === "working"),
+    ));
     setSource("");
     setImportState({});
     setOutlines({});
@@ -385,15 +460,25 @@ function App() {
               </div>
             </details>
           </aside>
-          <section className="import-panel chart-panel" aria-labelledby="preview-heading" onKeyDown={cancelOutlineOnEscape}>
-            <h2 id="preview-heading">Chart Previews</h2>
+          <section className="import-panel chart-panel" ref={chartPanel} aria-labelledby="preview-heading" onKeyDown={cancelOutlineOnEscape}>
+            <header className="chart-preview-heading">
+              <h2 id="preview-heading">Chart Previews</h2>
+              <button type="button" onClick={downloadAllCharts} disabled={!svgExportEnabled || batchInProgress}>
+                Download All SVGs
+              </button>
+            </header>
+            <p className="batch-progress" role="status">{batchDownload && "progress" in batchDownload && batchDownload.progress}</p>
+            {batchDownload && "error" in batchDownload && <p className="import-error" role="alert">{batchDownload.error}</p>}
             <div role="status">
               {hasPendingSource && (
                 <p className="pending-source">These charts show the last successfully imported Pattern.</p>
               )}
+              {!allSwatchesValid && (
+                <p className="pending-source">Assign a valid Swatch to every Bead Letter to download SVGs.</p>
+              )}
               {recovery?.kind === "suggestion" && (
                 <p className="pending-source">
-                  These charts use a temporary layout. Open Chart Layout to apply it and replace your preferred settings.
+                  These charts use a temporary layout. Apply it in Chart Layout to replace your preferred settings and make this layout available for SVG downloads.
                 </p>
               )}
             </div>
@@ -402,12 +487,22 @@ function App() {
                 {recovery.message} Open Chart Layout and use Reset layout to try the default settings.
               </p>
             )}
-            {previewSettings && grouping.sections.map((section) => (
+            {previewSettings && chartFonts === "loading" && <p role="status">Loading chart fonts…</p>}
+            {previewSettings && chartFonts === "failed" && (
+              <p className="import-error" role="alert">Could not load the chart fonts. Reload the page to try again.</p>
+            )}
+            {previewSettings && chartFonts === "ready" && grouping.sections.map((section) => (
               <StringingChart
                 key={section.number}
                 section={section}
                 settings={previewSettings}
+                labelGutter={labelConstraints.labelGutter}
                 colors={pattern.colors}
+                svgExport={{
+                  enabled: svgExportEnabled,
+                  status: sectionDownloads[section.number],
+                  onDownload: downloadSection,
+                }}
                 indicatorBeadLetter={indicatorBeadLetter}
                 outlines={outlines}
                 selection={{ groupId: selectedGroupId, buttonRef: selectedGroupButton, onSelect: editBeadGroup }}

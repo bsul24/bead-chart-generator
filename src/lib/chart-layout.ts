@@ -7,12 +7,17 @@ import {
   getGroupsPerLine,
   type ChartLayoutSettings,
 } from "./chart-layout-settings";
-import { getLabelAdvance, getRequiredLabelSpace } from "./chart-typography";
+import { getLabelAdvance, getRequiredLabelSpace, getRowLabelWidth } from "./chart-typography";
 import type { StringingSection } from "./stringing-sections";
 
 type LabelConstraint = { label: string; rowNumber: number; advance: number };
 
-export type PatternLabelConstraints = { widestLabel?: LabelConstraint };
+export type PatternLabelConstraints = { widestLabel?: LabelConstraint; labelGutter: number };
+
+function getLabelGutter(rows: readonly { number: number }[]) {
+  const lastRow = rows.reduce((highest, row) => Math.max(highest, row.number), 0);
+  return Math.max(chartConfig.labelGutter, Math.ceil(getRowLabelWidth(lastRow) + chartConfig.rowLabelGap));
+}
 
 export function getPatternLabelConstraints(
   rows: readonly { number: number; groups: readonly BeadGroup[] }[],
@@ -32,7 +37,7 @@ export function getPatternLabelConstraints(
       }
     }
   }
-  return { widestLabel };
+  return { widestLabel, labelGutter: getLabelGutter(rows) };
 }
 
 type ChartLayoutError = {
@@ -42,7 +47,7 @@ type ChartLayoutError = {
 
 export function getChartLayoutError(
   settings: ChartLayoutSettings,
-  { widestLabel }: PatternLabelConstraints,
+  { widestLabel, labelGutter }: PatternLabelConstraints,
 ): ChartLayoutError | undefined {
   for (const { key, label, min, max } of chartLayoutFields) {
     const value = settings[key];
@@ -52,7 +57,7 @@ export function getChartLayoutError(
   }
 
   const { rowGap, continuationGap, groupWidth, groupHeight, groupLabelFontSize } = settings;
-  if (getGroupsPerLine(settings) < 1) {
+  if (getGroupsPerLine(settings, labelGutter) < 1) {
     return {
       fields: ["groupWidth", "margin"],
       message: "Reduce the Bead Group width or outer margin so at least one whole Bead Group fits.",
@@ -99,12 +104,13 @@ export function layoutStringingChart(
   section: StringingSection,
   settings: ChartLayoutSettings = defaultChartLayoutSettings,
   indicatorBeadLetter?: string,
+  labelGutter = getLabelGutter(section.rows),
 ) {
   const { groupWidth, groupHeight, groupGap, continuationGap, rowGap, margin } = settings;
-  const groupsPerLine = getGroupsPerLine(settings);
+  const groupsPerLine = getGroupsPerLine(settings, labelGutter);
   if (groupsPerLine < 1) throw new RangeError("A whole Bead Group must fit in the Stringing Chart.");
 
-  const groupLeft = margin + chartConfig.labelGutter;
+  const groupLeft = margin + labelGutter;
   let y = margin + chartConfig.firstLineOffset;
   let bottom = y;
   let lastGroupRight = groupLeft;

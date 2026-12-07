@@ -11,7 +11,7 @@ export type ChartLayoutSettings = Readonly<{
 export const defaultChartLayoutSettings: ChartLayoutSettings = {
   groupWidth: 49,
   groupHeight: 33,
-  groupLabelFontSize: 13,
+  groupLabelFontSize: 16,
   groupGap: 5,
   continuationGap: 5,
   rowGap: 17,
@@ -26,19 +26,19 @@ export const chartConfig = {
   firstLineOffset: 23,
   startCueOffset: 7,
   minimumArrowSpan: 110,
-  startLabelSpace: 66,
+  startLabelSpace: 72,
   arrowheadSize: 4,
   arrowStrokeWidth: 1.6,
   endCueOffset: 12,
   endCueHeight: 8,
 } as const;
 
-export function getAvailableGroupWidth(margin: number) {
-  return chartConfig.width - 2 * margin - chartConfig.labelGutter;
+export function getAvailableGroupWidth(margin: number, labelGutter: number = chartConfig.labelGutter) {
+  return chartConfig.width - 2 * margin - labelGutter;
 }
 
-export function getGroupsPerLine({ groupWidth, groupGap, margin }: ChartLayoutSettings) {
-  return Math.floor((getAvailableGroupWidth(margin) + groupGap) / (groupWidth + groupGap));
+export function getGroupsPerLine({ groupWidth, groupGap, margin }: ChartLayoutSettings, labelGutter: number) {
+  return Math.floor((getAvailableGroupWidth(margin, labelGutter) + groupGap) / (groupWidth + groupGap));
 }
 
 export const minimumBeadGroupLabelFontSize = 10;

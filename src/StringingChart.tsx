@@ -1,4 +1,4 @@
-import { Fragment, type Ref } from "react";
+import { Fragment, useRef, type Ref } from "react";
 import { describeBeadGroup } from "./lib/bead-group-label";
 import type { BeadGroupOutlines } from "./lib/bead-group-outlines";
 import { layoutStringingChart } from "./lib/chart-layout";
@@ -21,16 +21,24 @@ function getLabelColor(fill: string): string {
 export default function StringingChart({
   section,
   settings = defaultChartLayoutSettings,
+  labelGutter,
   colors,
   indicatorBeadLetter,
   outlines,
   selection,
+  svgExport,
 }: {
   section: StringingSection;
   settings?: ChartLayoutSettings;
+  labelGutter?: number;
   colors: Pattern["colors"];
   indicatorBeadLetter?: string;
   outlines?: Readonly<BeadGroupOutlines>;
+  svgExport?: {
+    enabled: boolean;
+    status?: "working" | { error: string };
+    onDownload: (artwork: SVGSVGElement, sectionNumber: number) => void;
+  };
   selection?: {
     groupId?: string;
     buttonRef?: Ref<HTMLButtonElement>;
@@ -41,16 +49,38 @@ export default function StringingChart({
   const { groupRadius, arrowheadSize, arrowStrokeWidth } = chartConfig;
   const outlineWidth = beadGroupClearance.maxOutlineInset;
   const outlineOffset = outlineWidth / 2;
-  const { rows, width, height, rowLabelX, start, end } = layoutStringingChart(section, settings, indicatorBeadLetter);
+  const { rows, width, height, rowLabelX, start, end } = layoutStringingChart(section, settings, indicatorBeadLetter, labelGutter);
   const arrowheadX = start.arrowEndX - arrowheadSize;
   const arrowhead = `M ${arrowheadX} ${start.y - arrowheadSize} L ${start.arrowEndX} ${start.y} L ${arrowheadX} ${start.y + arrowheadSize}`;
+  const fixedBaselineOffset = chartTypography.fixedLabelBaselineOffsetEm * chartTypography.fixedLabelFontSize;
   const sectionLabel = `Stringing Section ${section.number}`;
+  const artwork = useRef<SVGSVGElement>(null);
+  const downloadState = svgExport?.status;
 
   return (
     <article className="chart-preview">
-      <h3>{sectionLabel}</h3>
+      <header className="chart-preview-heading">
+        <h3>{sectionLabel}</h3>
+        {svgExport && (
+          <button
+            type="button"
+            aria-label={`Download SVG for ${sectionLabel}`}
+            disabled={!svgExport.enabled || downloadState === "working"}
+            onClick={() => {
+              if (artwork.current) svgExport.onDownload(artwork.current, section.number);
+            }}
+          >
+            {downloadState === "working" ? "Preparing SVG…" : "Download SVG"}
+          </button>
+        )}
+      </header>
+      {downloadState && downloadState !== "working" && (
+        <p className="import-error" role="alert">Could not download the SVG for {sectionLabel}. {downloadState.error}</p>
+      )}
       <div className="chart-scroll" tabIndex={0} role="region" aria-label={`Preview of ${sectionLabel}`}>
         <svg
+          ref={artwork}
+          data-section-number={section.number}
           xmlns="http://www.w3.org/2000/svg"
           role="group"
           aria-label={sectionLabel}
@@ -60,9 +90,12 @@ export default function StringingChart({
           fontFamily={chartTypography.fontFamily}
           fontSize={chartTypography.fixedLabelFontSize}
           fill="#192d2a"
-          dominantBaseline="central"
+          dominantBaseline="alphabetic"
+          fontWeight={chartTypography.fixedLabelWeight}
+          textRendering="geometricPrecision"
+          style={{ fontKerning: "none" }}
         >
-          <text x={start.x} y={start.y}>Start here</text>
+          <text x={start.x} y={start.y + fixedBaselineOffset}>Start here</text>
           <path
             d={`M ${start.arrowStartX} ${start.y} H ${start.arrowEndX} ${arrowhead}`}
             stroke="#192d2a"
@@ -73,7 +106,7 @@ export default function StringingChart({
           />
           {rows.map((row) => (
             <Fragment key={row.number}>
-              <text x={rowLabelX} y={row.lines[0].y + groupHeight / 2} textAnchor="end">
+              <text x={rowLabelX} y={row.lines[0].y + groupHeight / 2 + fixedBaselineOffset} textAnchor="end">
                 {`Row ${row.number}`}
               </text>
               {row.lines.map((line) => (
@@ -106,7 +139,6 @@ export default function StringingChart({
                         <text
                           x={x + groupWidth / 2}
                           y={line.y + groupHeight / 2 + chartTypography.beadGroupBaselineOffsetEm * groupLabelFontSize}
-                          dominantBaseline="alphabetic"
                           textAnchor="middle"
                           fontSize={groupLabelFontSize}
                           fontWeight={chartTypography.beadGroupWeight}
@@ -121,7 +153,7 @@ export default function StringingChart({
               ))}
             </Fragment>
           ))}
-          <text x={end.x} y={end.y} textAnchor="end">End here</text>
+          <text x={end.x} y={end.y + fixedBaselineOffset} textAnchor="end">End here</text>
         </svg>
         {selection && rows.flatMap((row) => row.lines.flatMap((line) => line.groups.map(
           ({ group, label, position, x }) => (

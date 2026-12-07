@@ -236,9 +236,36 @@
   border-top: 1px solid #d5ded7;
 }
 
+.chart-preview-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.chart-preview-heading h2,
 .chart-preview h3 {
-  margin: 0 0 0.5rem;
+  margin: 0;
+}
+
+.chart-preview h3 {
   font-size: 1rem;
+}
+
+.batch-progress:empty {
+  margin: 0;
+}
+
+.chart-preview-heading button {
+  margin-top: 0;
+}
+
+.chart-preview-heading button:disabled {
+  background: #dbe5df;
+  color: #3d514b;
+  cursor: default;
 }
 
 .chart-scroll {
