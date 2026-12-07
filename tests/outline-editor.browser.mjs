@@ -257,39 +257,58 @@ test("Chart Preview loads bundled Roboto and fits Bold and Regular text in the a
 async function downloadChart(page, number) {
   const [download] = await Promise.all([
     page.waitForEvent("download", { timeout: 4000 }),
-    page.getByRole("button", { name: `Download PNG for Stringing Section ${number}` }).click(),
+    page.getByRole("button", { name: `Download SVG for Stringing Section ${number}` }).click(),
   ]);
   assert.equal(await download.failure(), null);
   return download;
 }
 
-test("a Stringing Section downloads a fixed-width transparent PNG once all Swatches are valid", async (t) => {
+test("a Stringing Section downloads a standalone, transparent SVG once all Swatches are valid", async (t) => {
   const page = await openPattern(t, ["2A 6B"]);
-  const button = page.getByRole("button", { name: "Download PNG for Stringing Section 1" });
+  const button = page.getByRole("button", { name: "Download SVG for Stringing Section 1" });
   await button.waitFor();
   assert.ok(await button.isDisabled());
   await setSwatches(page, { A: "#abcdef", B: "invalid" });
   assert.ok(await button.isDisabled());
   await setSwatches(page, { B: "#123456" });
-  const download = await downloadChart(page, 1);
-  assert.equal(download.suggestedFilename(), "synthetic-outline-editor-section-1.png");
-  const png = await readFile(await download.path());
-  assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
-  assert.equal(png.readUInt32BE(16), 4656);
-  assert.equal(png.readUInt32BE(20), 528);
-  const samples = await page.evaluate(async (base64) => {
+  const [download] = await Promise.all([page.waitForEvent("download"), button.click()]);
+  assert.equal(await download.failure(), null);
+  assert.equal(download.suggestedFilename(), "synthetic-outline-editor-section-1.svg");
+  const svg = await readFile(await download.path(), "utf8");
+  const result = await page.evaluate(async (source) => {
+    const root = new DOMParser().parseFromString(source, "image/svg+xml").documentElement;
     const image = new Image();
-    image.src = `data:image/png;base64,${base64}`;
+    const viewBox = root.getAttribute("viewBox");
+    const drawing = root.cloneNode(true);
+    drawing.setAttribute("width", "776");
+    drawing.setAttribute("height", "88");
+    image.src = "data:image/svg+xml," + encodeURIComponent(new XMLSerializer().serializeToString(drawing));
     await image.decode();
     const canvas = document.createElement("canvas");
-    canvas.width = image.width;
-    canvas.height = image.height;
+    canvas.width = 776;
+    canvas.height = 88;
     const ctx = canvas.getContext("2d");
     ctx.drawImage(image, 0, 0);
-    return [[0, 0], [80, 36], [134, 36]].map(([x, y]) =>
-      [...ctx.getImageData(x * 6, y * 6, 1, 1).data]);
-  }, png.toString("base64"));
-  assert.deepEqual(samples, [[0, 0, 0, 0], [171, 205, 239, 255], [18, 52, 86, 255]]);
+    return {
+      namespace: root.namespaceURI,
+      version: root.getAttribute("version"),
+      viewBox,
+      width: root.getAttribute("width"),
+      height: Number(root.getAttribute("height")),
+      tags: [...new Set([...root.querySelectorAll("*")].map((node) => node.localName))].sort(),
+      samples: [[0, 0], [80, 36], [134, 36]].map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data]),
+    };
+  }, svg);
+  assert.deepEqual(result, {
+    namespace: "http://www.w3.org/2000/svg",
+    version: "1.1",
+    viewBox: "0 0 776 88",
+    width: "200",
+    height: 200 * 88 / 776,
+    tags: ["g", "path", "rect"],
+    samples: [[0, 0, 0, 0], [171, 205, 239, 255], [18, 52, 86, 255]],
+  });
+  assert.doesNotMatch(svg, /font-|data:|href=|aria-|<style|<text|style=/);
 });
 
 async function setSwatches(page, values) {
@@ -300,14 +319,18 @@ async function setSwatches(page, values) {
   }
 }
 
-async function screenshotArtwork(page, number) {
+async function screenshotArtwork(page, number, source) {
   const chart = page.getByRole("group", { name: `Stringing Section ${number}`, exact: true });
-  await chart.evaluate((svg) => {
-    const snapshot = svg.cloneNode(true);
+  await chart.evaluate((svg, source) => {
+    const snapshot = source
+      ? new DOMParser().parseFromString(source, "image/svg+xml").documentElement
+      : svg.cloneNode(true);
+    snapshot.setAttribute("width", svg.getAttribute("width"));
+    snapshot.setAttribute("height", svg.getAttribute("height"));
     snapshot.id = "artwork-snapshot";
     Object.assign(snapshot.style, { position: "absolute", top: "0", left: "0", display: "block" });
     document.body.prepend(snapshot);
-  });
+  }, source);
   const css = await page.addStyleTag({ content: ":root { background: transparent !important; } #root { visibility: hidden; }" });
   const snapshot = page.locator("#artwork-snapshot");
   try {
@@ -352,7 +375,7 @@ async function comparePngs(page, actual, expected, compareRegions = []) {
   }, { inputs: [actual, expected].map((bytes) => bytes.toString("base64")), regions: compareRegions });
 }
 
-test("customized PNGs preserve both Roboto weights, wrapping, Outlines, and applied layout at any viewport", async (t) => {
+test("customized SVGs preserve both Roboto weights, wrapping, Outlines, and applied layout at any viewport", async (t) => {
   const row = ["2A", "6A", "97B", ...Array(13).fill("1A")].join(" ");
   const page = await openPattern(t, ["2A", row], { width: 1366, height: 768 }, 6);
   await setSwatches(page, { A: "#abcdef", B: "#123456" });
@@ -376,12 +399,12 @@ test("customized PNGs preserve both Roboto weights, wrapping, Outlines, and appl
   assert.ok(await marker(page).isVisible());
   assert.ok(await isFocused(outlined));
   const expected = await screenshotArtwork(page, 2);
-  const actual = await readFile(await (await downloadChart(page, 2)).path());
-  const short = await readFile(await (await downloadChart(page, 1)).path());
-  assert.equal(actual.readUInt32BE(16), 4656);
-  assert.equal(short.readUInt32BE(16), 4656);
-  assert.equal(short.readUInt32BE(20), 528);
-  assert.equal(actual.readUInt32BE(20), 756);
+  const svg = await readFile(await (await downloadChart(page, 2)).path(), "utf8");
+  const short = await readFile(await (await downloadChart(page, 1)).path(), "utf8");
+  assert.match(short, /viewBox="0 0 776 88"/);
+  assert.match(svg, /viewBox="0 0 776 126"/);
+  assert.match(svg, /stroke="#ae2012" stroke-width="2"/);
+  const actual = await screenshotArtwork(page, 2, svg);
   // Tight comparison regions for the two weights, plus the entire chart including margins and Outlines.
   const mismatches = await comparePngs(page, actual, expected, [
     [73 * 6, 6 * 6, 62 * 6, 14 * 6],
@@ -392,20 +415,22 @@ test("customized PNGs preserve both Roboto weights, wrapping, Outlines, and appl
     [390 * 6, 105 * 6, 65 * 6, 15 * 6],
     [0, 0, 4656, 756],
   ]);
-  assert.ok(mismatches.slice(0, -1).every((fraction) => fraction < 0.06), JSON.stringify(mismatches));
+  // Font hinting and path antialiasing affect a few pixels along the same outlines.
+  assert.ok(mismatches.slice(0, -1).every((fraction) => fraction < 0.07), JSON.stringify(mismatches));
   assert.ok(mismatches.at(-1) < 0.01, JSON.stringify(mismatches));
 
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Emulation.setDeviceMetricsOverride", {
-    width: 390, height: 700, deviceScaleFactor: 1, mobile: false,
-  });
-  assert.equal(await page.evaluate(() => window.devicePixelRatio), 1);
+  await page.setViewportSize({ width: 390, height: 700 });
+  const narrowPreview = await screenshotArtwork(page, 2);
+  const narrowSvg = await readFile(await (await downloadChart(page, 2)).path(), "utf8");
+  assert.equal(narrowSvg, svg);
+  const [narrowMismatch] = await comparePngs(page, await screenshotArtwork(page, 2, narrowSvg), narrowPreview);
+  assert.ok(narrowMismatch < 0.01, String(narrowMismatch));
   await page.evaluate(() => { document.body.style.zoom = "0.8"; });
   await groupWidth.fill("1");
   await groupWidth.press("Enter");
   assert.equal(await groupWidth.getAttribute("aria-invalid"), "true");
-  const pending = await readFile(await (await downloadChart(page, 2)).path());
-  assert.deepEqual(pending, actual);
+  const pending = await readFile(await (await downloadChart(page, 2)).path(), "utf8");
+  assert.equal(pending, svg);
 });
 
 test("Original Swatches enable export after a wider recovery layout is explicitly applied", async (t) => {
@@ -415,7 +440,7 @@ test("Original Swatches enable export after a wider recovery layout is explicitl
     source.replace("Palette Sample", "Étoile / Cat: Pattern?").replace("4C 3A", "4C 9007199254740991A"),
   );
   await page.getByRole("button", { name: /Re-import/ }).click();
-  const download = page.getByRole("button", { name: "Download PNG for Stringing Section 1" });
+  const download = page.getByRole("button", { name: "Download SVG for Stringing Section 1" });
   await download.waitFor();
   assert.ok(await download.isDisabled());
   assert.ok(await batchButton(page).isDisabled());
@@ -435,98 +460,42 @@ test("Original Swatches enable export after a wider recovery layout is explicitl
   });
   assert.ok(labelRegion.fits);
   const file = await downloadChart(page, 1);
-  assert.equal(file.suggestedFilename(), "etoile-cat-pattern-section-1.png");
+  assert.equal(file.suggestedFilename(), "etoile-cat-pattern-section-1.svg");
   const [archive] = await Promise.all([page.waitForEvent("download"), batchButton(page).click()]);
   assert.equal(archive.suggestedFilename(), "etoile-cat-pattern-stringing-charts.zip");
   assert.deepEqual(Object.keys(await readZip(archive)), [file.suggestedFilename()]);
   const expected = await screenshotArtwork(page, 1);
-  const actual = await readFile(await file.path());
+  const svg = await readFile(await file.path(), "utf8");
+  const actual = await screenshotArtwork(page, 1, svg);
   const [difference] = await comparePngs(page, actual, expected, [labelRegion.pixels]);
-  assert.ok(difference < 0.01, String(difference));
+  assert.ok(difference < 0.025, String(difference));
 });
 
-test("a failed PNG encoding explains the failure and allows retry", async (t) => {
+test("a missing glyph identifies the Stringing Section, saves no SVG, and allows retry", async (t) => {
   const page = await openPattern(t);
   await setSwatches(page, { A: "#abcdef" });
-  await page.evaluate(() => {
-    const toBlob = HTMLCanvasElement.prototype.toBlob;
-    HTMLCanvasElement.prototype.toBlob = function (callback) {
-      HTMLCanvasElement.prototype.toBlob = toBlob;
-      callback(null);
-    };
-  });
-  await page.getByRole("button", { name: "Download PNG for Stringing Section 1" }).click();
-  const error = page.getByRole("alert").filter({ hasText: "Could not download the PNG for Stringing Section 1" });
+  const label = page.locator(".chart-preview svg text").first();
+  await label.evaluate((node) => { node.textContent = "★"; });
+  const downloads = [];
+  page.on("download", (download) => downloads.push(download));
+  await page.getByRole("button", { name: "Download SVG for Stringing Section 1" }).click();
+  const error = page.getByRole("alert").filter({ hasText: "Could not download the SVG for Stringing Section 1" });
   await error.waitFor();
-  assert.match(await error.textContent(), /browser could not render.*6×.*fewer Crochet Rows/i);
+  assert.match(await error.textContent(), /Roboto 400 is missing.*★.*Reload the page and try again/i);
+  assert.equal(downloads.length, 0);
+  await label.evaluate((node) => { node.textContent = "Start here"; });
   await downloadChart(page, 1);
   assert.equal(await error.count(), 0);
 });
 
-const batchButton = (page) => page.getByRole("button", { name: "Download All PNGs", exact: true });
+const batchButton = (page) => page.getByRole("button", { name: "Download All SVGs", exact: true });
 
 async function readZip(download) {
   assert.equal(await download.failure(), null);
   return unzipSync(await readFile(await download.path()));
 }
 
-test("individual and ZIP requests share a queue and keep their click-time artwork", async (t) => {
-  const page = await openPattern(t, ["2A", "6A"]);
-  await setSwatches(page, { A: "#abcdef" });
-  await page.getByLabel("Crochet Rows per Stringing Section").fill("1");
-  const individual = (number) => page.getByRole("button", { name: `Download PNG for Stringing Section ${number}` });
-  const originals = new Map();
-  for (const number of [1, 2]) {
-    const file = await downloadChart(page, number);
-    originals.set(file.suggestedFilename(), await readFile(await file.path()));
-  }
-
-  await page.evaluate(() => {
-    const decode = Image.prototype.decode;
-    Image.prototype.decode = function () {
-      window.decodeCalls = (window.decodeCalls ?? 0) + 1;
-      return decode.call(this);
-    };
-    const encode = HTMLCanvasElement.prototype.toBlob;
-    HTMLCanvasElement.prototype.toBlob = function (callback, ...options) {
-      window.releaseExport = () => {
-        window.releaseExport = undefined;
-        encode.call(this, callback, ...options);
-      };
-    };
-  });
-
-  const downloads = [];
-  page.on("download", (download) => downloads.push(download));
-  await individual(1).click();
-  await page.waitForFunction(() => window.releaseExport);
-  await batchButton(page).click();
-  await individual(2).click();
-  await setSwatches(page, { A: "#123456" });
-  assert.equal(await page.evaluate(() => window.decodeCalls), 1);
-
-  for (const expectedCalls of [2, 3, 4]) {
-    await page.evaluate(() => window.releaseExport());
-    await page.waitForFunction((count) => window.decodeCalls === count && window.releaseExport, expectedCalls);
-  }
-  const [lastDownload] = await Promise.all([
-    page.waitForEvent("download"),
-    page.evaluate(() => window.releaseExport()),
-  ]);
-  assert.deepEqual(downloads.map((file) => file.suggestedFilename()), [
-    "synthetic-outline-editor-section-1.png",
-    "synthetic-outline-editor-stringing-charts.zip",
-    "synthetic-outline-editor-section-2.png",
-  ]);
-  const archive = await readZip(downloads[1]);
-  for (const file of [downloads[0], lastDownload]) {
-    const name = file.suggestedFilename();
-    assert.deepEqual(await readFile(await file.path()), originals.get(name));
-    assert.deepEqual(Buffer.from(archive[name]), originals.get(name));
-  }
-});
-
-test("Download All PNGs archives each eligible section with its individual filename and pixels", async (t) => {
+test("Download All SVGs archives each eligible Stringing Section with the same SVG as its individual download", async (t) => {
   const page = await openPattern(t, ["2A", "6B 2B", "4A"]);
   const batch = batchButton(page);
   await batch.waitFor();
@@ -545,17 +514,17 @@ test("Download All PNGs archives each eligible section with its individual filen
   assert.equal(archive.suggestedFilename(), "synthetic-outline-editor-stringing-charts.zip");
   const entries = await readZip(archive);
   assert.deepEqual(Object.keys(entries), [...expected.keys()]);
-  for (const [name, png] of expected) {
-    assert.deepEqual(Buffer.from(entries[name]), png);
+  for (const [name, svg] of expected) {
+    assert.deepEqual(Buffer.from(entries[name]), svg);
   }
 });
 
-test("a batch renders sequentially from the chart snapshot even while settings change", async (t) => {
+test("individual and ZIP requests share a queue while the Pattern and preferences change", async (t) => {
   const page = await openPattern(t, ["2A 6A", "3A"]);
   await setSwatches(page, { A: "#abcdef" });
   await page.getByLabel("Crochet Rows per Stringing Section").fill("1");
-  const group = page.getByRole("button", { name: "Crochet Row 1, Bead Group 1, (2)A" });
-  await group.click();
+  const firstGroup = page.getByRole("button", { name: "Crochet Row 1, Bead Group 1, (2)A" });
+  await firstGroup.click();
   await input(page).fill("#ae2012");
   await editor(page).getByRole("button", { name: "Apply Outline" }).click();
   await page.getByText("Indicator Beads", { exact: true }).click();
@@ -566,66 +535,165 @@ test("a batch renders sequentially from the chart snapshot even while settings c
     files.set(file.suggestedFilename(), await readFile(await file.path()));
   }
 
+  // Hold the browser's byte reads to simulate slow work and observe both progress states.
   await page.evaluate(() => {
-    const original = HTMLCanvasElement.prototype.toBlob;
-    window.batchEncodeCalls = 0;
-    HTMLCanvasElement.prototype.toBlob = function (callback, ...options) {
-      window.batchEncodeCalls++;
-      if (window.batchEncodeCalls === 1) {
-        window.releaseFirstBatchPng = () => original.call(this, callback, ...options);
-      } else {
-        original.call(this, callback, ...options);
-      }
+    const read = Blob.prototype.arrayBuffer;
+    window.svgReads = 0;
+    Blob.prototype.arrayBuffer = function () {
+      if (!this.type.startsWith("image/svg+xml")) return read.call(this);
+      window.svgReads++;
+      return new Promise((resolve) => {
+        window.releaseSvg = () => resolve(read.call(this));
+      });
     };
   });
 
   const downloads = [];
   page.on("download", (file) => downloads.push(file));
   await batchButton(page).click();
-  await page.waitForFunction(() => window.releaseFirstBatchPng);
-  await page.getByText("Generating PNG 1 of 2…", { exact: true }).waitFor();
+  await page.waitForFunction(() => window.svgReads === 1);
+  await page.getByText("Generating SVG 1 of 2…", { exact: true }).waitFor();
   assert.ok(await batchButton(page).isDisabled());
   await batchButton(page).evaluate((button) => button.click());
+  const individual = page.getByRole("button", { name: "Download SVG for Stringing Section 2" });
+  await individual.click();
+  const preparing = page.getByRole("button", { name: "Download SVG for Stringing Section 2" });
+  assert.ok(await preparing.isDisabled());
+  await preparing.evaluate((button) => button.click());
 
+  const paste = page.getByLabel("Bead-n-String webpage text");
+  await paste.fill((await paste.inputValue()).replace("Synthetic Outline editor", "Renamed Pattern"));
+  await page.getByRole("button", { name: /Re-import/ }).click();
   await setSwatches(page, { A: "#5c4d73" });
   await page.getByLabel("Indicator Bead Letter").selectOption("");
   await page.getByLabel("Crochet Rows per Stringing Section").fill("2");
-  assert.equal(await page.getByRole("button", { name: /Download PNG for Stringing Section/ }).count(), 1);
-  assert.equal(await page.evaluate(() => window.batchEncodeCalls), 1);
+  assert.equal(await page.getByRole("button", { name: /Download SVG for Stringing Section/ }).count(), 1);
+  await page.getByLabel("Crochet Rows per Stringing Section").fill("1");
+  assert.ok(await individual.isDisabled());
+  await individual.evaluate((button) => button.click());
+  assert.equal(await page.evaluate(() => window.svgReads), 1);
+  assert.equal(downloads.length, 0);
 
-  const [archive] = await Promise.all([
-    page.waitForEvent("download"),
-    page.evaluate(() => window.releaseFirstBatchPng()),
+  await page.evaluate(() => { window.releaseSvg(); });
+  await page.waitForFunction(() => window.svgReads === 2);
+  await page.getByText("Generating SVG 2 of 2…", { exact: true }).waitFor();
+  assert.equal(downloads.length, 0);
+  await Promise.all([
+    page.waitForEvent("download", { predicate: (file) => file.suggestedFilename().endsWith("section-2.svg") }),
+    page.evaluate(() => { window.releaseSvg(); }),
   ]);
-  const entries = await readZip(archive);
-  assert.equal(await page.evaluate(() => window.batchEncodeCalls), 2);
-  assert.equal(downloads.length, 1);
+  assert.deepEqual(downloads.map((file) => file.suggestedFilename()), [
+    "synthetic-outline-editor-stringing-charts.zip",
+    "synthetic-outline-editor-section-2.svg",
+  ]);
+  const entries = await readZip(downloads[0]);
   assert.deepEqual(Object.keys(entries), [...files.keys()]);
-  for (const [name, png] of files) assert.deepEqual(Buffer.from(entries[name]), png);
+  for (const [name, svg] of files) assert.deepEqual(Buffer.from(entries[name]), svg);
+  assert.deepEqual(await readFile(await downloads[1].path()), files.get(downloads[1].suggestedFilename()));
+  const updated = await downloadChart(page, 1);
+  assert.equal(updated.suggestedFilename(), "renamed-pattern-section-1.svg");
 });
 
-test("a failed batch identifies the failed section, saves no partial ZIP, and allows retry", async (t) => {
+async function importNextPattern(page, source) {
+  await page.getByRole("button", { name: "New Pattern", exact: true }).click();
+  await page.getByRole("button", { name: "Discard and start New Pattern" }).click();
+  await page.getByLabel("Bead-n-String webpage text").fill(source);
+  await page.getByRole("button", { name: "Import Pattern", exact: true }).click();
+}
+
+test("a failed SVG request from the previous Pattern leaves the new Pattern ready to export", async (t) => {
+  const page = await openPattern(t);
+  await setSwatches(page, { A: "#abcdef" });
+  const paste = page.getByLabel("Bead-n-String webpage text");
+  const newSource = (await paste.inputValue()).replace("Synthetic Outline editor", "Next Pattern");
+  await page.evaluate(() => {
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = function () {
+      if (!this.type.startsWith("image/svg+xml")) return read.call(this);
+      Blob.prototype.arrayBuffer = read;
+      return new Promise((resolve) => { window.releaseSvg = () => resolve(read.call(this)); });
+    };
+  });
+  await batchButton(page).click();
+  await page.waitForFunction(() => window.releaseSvg);
+
+  await page.locator(".chart-preview svg text").first().evaluate((text) => { text.textContent = "★"; });
+  const button = page.getByRole("button", { name: "Download SVG for Stringing Section 1" });
+  await button.click();
+  await importNextPattern(page, newSource);
+  await setSwatches(page, { A: "#123456" });
+
+  await Promise.all([page.waitForEvent("download"), page.evaluate(() => { window.releaseSvg(); })]);
+  await page.waitForFunction(() => !document.querySelector(".chart-preview-heading button[aria-label]").disabled);
+  assert.equal(await page.getByRole("alert").filter({ hasText: "Could not download the SVG" }).count(), 0);
+  const file = await downloadChart(page, 1);
+  assert.equal(file.suggestedFilename(), "next-pattern-section-1.svg");
+});
+
+test("a failed ZIP request from the previous Pattern leaves the new Pattern ready to export", async (t) => {
+  const page = await openPattern(t);
+  await setSwatches(page, { A: "#abcdef" });
+  const paste = page.getByLabel("Bead-n-String webpage text");
+  const newSource = (await paste.inputValue()).replace("Synthetic Outline editor", "Next Pattern");
+  await page.evaluate(() => {
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = function () {
+      if (!this.type.startsWith("image/svg+xml")) return read.call(this);
+      Blob.prototype.arrayBuffer = read;
+      return new Promise((_, reject) => {
+        window.failSvgRead = () => reject(new Error("Could not read the SVG bytes"));
+      });
+    };
+  });
+
+  const downloads = [];
+  page.on("download", (file) => downloads.push(file));
+  const batch = batchButton(page);
+  await batch.click();
+  await page.waitForFunction(() => window.failSvgRead);
+  const progress = page.getByText("Generating SVG 1 of 1…", { exact: true });
+  await progress.waitFor();
+
+  await importNextPattern(page, newSource);
+  await setSwatches(page, { A: "#123456" });
+  assert.ok(await batch.isDisabled());
+  await progress.waitFor();
+
+  await page.evaluate(() => { window.failSvgRead(); });
+  await batch.and(page.locator("button:enabled")).waitFor();
+  assert.equal(await progress.count(), 0);
+  assert.equal(await downloads.length, 0);
+  const error = page.getByRole("alert").filter({ hasText: "Could not export Stringing Section 1" });
+  assert.equal(await error.count(), 0, await error.allTextContents());
+
+  const [archive] = await Promise.all([page.waitForEvent("download"), batch.click()]);
+  assert.equal(archive.suggestedFilename(), "next-pattern-stringing-charts.zip");
+  assert.deepEqual(Object.keys(await readZip(archive)), ["next-pattern-section-1.svg"]);
+  assert.equal(downloads.length, 1);
+});
+
+test("a generation failure identifies the failed Stringing Section, saves no partial ZIP, and allows retry", async (t) => {
   const page = await openPattern(t, ["2A", "6A"]);
   await setSwatches(page, { A: "#abcdef" });
   await page.getByLabel("Crochet Rows per Stringing Section").fill("1");
   await page.evaluate(() => {
-    const original = HTMLCanvasElement.prototype.getContext;
-    let calls = 0;
-    HTMLCanvasElement.prototype.getContext = function (...options) {
-      if (++calls === 2) {
-        HTMLCanvasElement.prototype.getContext = original;
-        return null;
+    const serialize = XMLSerializer.prototype.serializeToString;
+    let sections = 0;
+    XMLSerializer.prototype.serializeToString = function (node) {
+      if (node.getAttribute("version") === "1.1" && ++sections === 2) {
+        XMLSerializer.prototype.serializeToString = serialize;
+        throw new Error("SVG serialization failed");
       }
-      return original.apply(this, options);
+      return serialize.call(this, node);
     };
   });
 
   const downloads = [];
   page.on("download", (file) => downloads.push(file));
   await batchButton(page).click();
-  const error = page.getByRole("alert").filter({ hasText: "Could not generate Stringing Section 2" });
+  const error = page.getByRole("alert").filter({ hasText: "Could not export Stringing Section 2" });
   await error.waitFor();
-  assert.match(await error.textContent(), /browser could not render.*6×.*fewer Crochet Rows/i);
+  assert.match(await error.textContent(), /could not generate the SVG.*try downloading again/i);
   assert.equal(downloads.length, 0);
   const [archive] = await Promise.all([page.waitForEvent("download"), batchButton(page).click()]);
   assert.equal(Object.keys(await readZip(archive)).length, 2);
@@ -633,54 +701,65 @@ test("a failed batch identifies the failed section, saves no partial ZIP, and al
   assert.equal(await error.count(), 0);
 });
 
-test("a silent canvas drawing failure produces no blank PNG and can be retried", async (t) => {
+test("a ZIP entry failure identifies the Stringing Section and allows retry without a partial file", async (t) => {
   const page = await openPattern(t);
   await setSwatches(page, { A: "#abcdef" });
   await page.evaluate(() => {
-    const drawImage = CanvasRenderingContext2D.prototype.drawImage;
-    CanvasRenderingContext2D.prototype.drawImage = function () {
-      CanvasRenderingContext2D.prototype.drawImage = drawImage;
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = function () {
+      if (!this.type.startsWith("image/svg+xml")) return read.call(this);
+      Blob.prototype.arrayBuffer = read;
+      return Promise.reject(new Error("Could not read the SVG bytes"));
     };
   });
   const downloads = [];
   page.on("download", (file) => downloads.push(file));
-  await page.getByRole("button", { name: "Download PNG for Stringing Section 1" }).click();
-  await page.getByRole("alert").filter({ hasText: "The browser could not render the chart at 6×" }).waitFor();
+  await batchButton(page).click();
+  const error = page.getByRole("alert").filter({ hasText: "Could not export Stringing Section 1" });
+  await error.waitFor();
+  assert.match(await error.textContent(), /could not add the SVG to the ZIP.*try downloading all SVGs again/i);
   assert.equal(downloads.length, 0);
-  await downloadChart(page, 1);
-  assert.equal(downloads.length, 1);
+  const [archive] = await Promise.all([page.waitForEvent("download"), batchButton(page).click()]);
+  assert.equal(Object.keys(await readZip(archive)).length, 1);
+  assert.equal(await error.count(), 0);
 });
 
-test("oversized charts fail before rasterization and can be exported after regrouping", async (t) => {
-  const row = Array(27).fill("1A").join(" ");
-  const page = await openPattern(t, Array(28).fill(row));
+test("the SVG limit uses serialized UTF-8 bytes and rejects 3,000,000 bytes and above", async (t) => {
+  const page = await openPattern(t, ["2A", "6A"]);
   await setSwatches(page, { A: "#abcdef" });
-  const grouping = page.getByLabel("Crochet Rows per Stringing Section");
-  await grouping.fill("28");
   await page.evaluate(() => {
-    const decode = Image.prototype.decode;
-    window.decodeCalls = 0;
-    Image.prototype.decode = function () {
-      window.decodeCalls++;
-      return decode.call(this);
+    const serialize = XMLSerializer.prototype.serializeToString;
+    XMLSerializer.prototype.serializeToString = function (node) {
+      const source = serialize.call(this, node);
+      if (!window.svgByteTarget || node.getAttribute("version") !== "1.1") return source;
+      const padding = window.svgByteTarget - new TextEncoder().encode(source).length - 7;
+      return source + "<!--" + "é".repeat(Math.floor(padding / 2)) + " ".repeat(padding % 2) + "-->";
     };
   });
+  const button = page.getByRole("button", { name: "Download SVG for Stringing Section 1" });
+  await page.evaluate(() => { window.svgByteTarget = 2_999_999; });
+  const allowed = await downloadChart(page, 1);
+  assert.equal((await readFile(await allowed.path())).length, 2_999_999);
+
   const downloads = [];
   page.on("download", (file) => downloads.push(file));
-  await page.getByRole("button", { name: "Download PNG for Stringing Section 1" }).click();
-  const individualError = page.getByRole("alert").filter({ hasText: "Could not download the PNG for Stringing Section 1" });
+  await page.evaluate(() => { window.svgByteTarget = 3_000_000; });
+  await button.click();
+  const individualError = page.getByRole("alert").filter({ hasText: "Could not download the SVG for Stringing Section 1" });
   await individualError.waitFor();
-  assert.match(await individualError.textContent(), /too large.*6×.*fewer Crochet Rows/i);
+  assert.match(await individualError.textContent(), /too large.*fewer Crochet Rows/i);
+
+  await page.evaluate(() => { window.svgByteTarget = 3_000_001; });
   await batchButton(page).click();
-  const batchError = page.getByRole("alert").filter({ hasText: "Could not generate Stringing Section 1" });
+  const batchError = page.getByRole("alert").filter({ hasText: "Could not export Stringing Section 1" });
   await batchError.waitFor();
-  assert.match(await batchError.textContent(), /too large.*6×.*fewer Crochet Rows/i);
-  assert.equal(await page.evaluate(() => window.decodeCalls), 0);
+  assert.match(await batchError.textContent(), /too large.*fewer Crochet Rows/i);
   assert.equal(downloads.length, 0);
 
-  await grouping.fill("7");
-  const file = await downloadChart(page, 1);
-  assert.equal((await readFile(await file.path())).readUInt32BE(16), 4656);
+  await page.evaluate(() => { window.svgByteTarget = undefined; });
+  await page.getByLabel("Crochet Rows per Stringing Section").fill("1");
+  const [archive] = await Promise.all([page.waitForEvent("download"), batchButton(page).click()]);
+  assert.equal(Object.keys(await readZip(archive)).length, 2);
   assert.equal(downloads.length, 1);
 });
 

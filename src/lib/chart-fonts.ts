@@ -17,9 +17,3 @@ export function loadChartFonts() {
   });
   return fontLoad;
 }
-
-export function getChartFontCss() {
-  return chartFaces.map(({ weight, source }) =>
-    `@font-face { font-family: "${chartTypography.fontFamily}"; font-weight: ${weight}; src: url("${source}") format("woff2"); }`,
-  ).join("\n");
-}

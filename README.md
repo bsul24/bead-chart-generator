@@ -1,79 +1,17 @@
-# React + TypeScript + Vite
+# Bead Chart Generator
 
-Run the Chart Preview, Outline editor, and PNG download browser regressions with `npm run test:browser`. Install the test browser once with `npx playwright-core install chromium`.
+Turn Bead-n-String instructions into Stringing Charts for a Canva Worksheet.
 
-Individual PNGs and PNGs inside the ZIP are exported at 6× the chart dimensions, with a fixed width of 4,656 pixels and a height that follows the chart content. In Canva, use **PDF Print** to retain chart sharpness. At about 15.59 inches wide in the tested template, the 6× PNG measured 299 PPI in PDF Print and 149 PPI in PDF Standard.
+## Import and export
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+1. Copy the full Bead-n-String webpage text, paste it into the app, and select **Import Pattern**. Open **Edit Colors** on Bead-n-String before copying to import verified Original colors. You can also assign Swatches manually.
+2. Set Crochet Rows per Stringing Section and adjust the Chart Layout, Swatches, Indicator Beads, and Outlines in the previews. Downloads require a valid Swatch for every Bead Letter and a compatible applied layout. If the app suggests a recovery layout, select **Apply suggested layout**. Invalid pending layout edits leave the last valid preview and downloads available.
+3. Select **Download SVG** for one Stringing Section or **Download All SVGs** for a ZIP. The files use `<pattern>-section-<number>.svg` and `<pattern>-stringing-charts.zip`. Each download captures the applied artwork and Pattern name when you click.
+4. Extract the ZIP if you used the batch download, then upload the SVGs to Canva. Each is transparent, uses the same 200 px intrinsic width, and includes the reading cues. Roboto labels are outlined, so the file carries its own vector artwork. If an SVG reaches 3,000,000 bytes, use fewer Crochet Rows per Stringing Section and retry.
 
-Currently, two official plugins are available:
+## Development
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
-
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
+- Install dependencies with `npm ci` and start the app with `npm run dev`.
+- Run `npm test`, `npm run lint`, and `npm run build`.
+- Install Chromium with `npx playwright-core install chromium`, then run `npm run test:browser` for Chart Preview, Outline editor, and SVG download regressions.
+- Regenerate the checked-in glyph data with `uv run --script scripts/generate-chart-glyphs.py`. Add `--check` to verify it. The script pins the tooling and reads both [bundled Roboto faces](src/assets/fonts/README.md).

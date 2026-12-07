@@ -1,9 +1,8 @@
-import { Fragment, useRef, useState, type Ref } from "react";
+import { Fragment, useRef, type Ref } from "react";
 import { describeBeadGroup } from "./lib/bead-group-label";
 import type { BeadGroupOutlines } from "./lib/bead-group-outlines";
 import { layoutStringingChart } from "./lib/chart-layout";
 import { chartConfig, defaultChartLayoutSettings, type ChartLayoutSettings } from "./lib/chart-layout-settings";
-import { ChartPngError, downloadChartPng } from "./lib/chart-png";
 import { beadGroupClearance, chartTypography } from "./lib/chart-typography";
 import type { StringingSection } from "./lib/stringing-sections";
 import { getSwatch, previewPlaceholderFill } from "./lib/swatches";
@@ -27,7 +26,7 @@ export default function StringingChart({
   indicatorBeadLetter,
   outlines,
   selection,
-  pngExport,
+  svgExport,
 }: {
   section: StringingSection;
   settings?: ChartLayoutSettings;
@@ -35,7 +34,11 @@ export default function StringingChart({
   colors: Pattern["colors"];
   indicatorBeadLetter?: string;
   outlines?: Readonly<BeadGroupOutlines>;
-  pngExport?: { patternName: string; enabled: boolean };
+  svgExport?: {
+    enabled: boolean;
+    status?: "working" | { error: string };
+    onDownload: (artwork: SVGSVGElement, sectionNumber: number) => void;
+  };
   selection?: {
     groupId?: string;
     buttonRef?: Ref<HTMLButtonElement>;
@@ -52,36 +55,27 @@ export default function StringingChart({
   const fixedBaselineOffset = chartTypography.fixedLabelBaselineOffsetEm * chartTypography.fixedLabelFontSize;
   const sectionLabel = `Stringing Section ${section.number}`;
   const artwork = useRef<SVGSVGElement>(null);
-  const [downloadState, setDownloadState] = useState<"working" | { error: string }>();
-
-  async function download() {
-    if (!artwork.current || !pngExport?.enabled || downloadState === "working") return;
-    setDownloadState("working");
-    try {
-      await downloadChartPng(artwork.current, pngExport.patternName, section.number);
-      setDownloadState(undefined);
-    } catch (error) {
-      setDownloadState({ error: error instanceof ChartPngError ? error.message : "Try downloading again." });
-    }
-  }
+  const downloadState = svgExport?.status;
 
   return (
     <article className="chart-preview">
       <header className="chart-preview-heading">
         <h3>{sectionLabel}</h3>
-        {pngExport && (
+        {svgExport && (
           <button
             type="button"
-            aria-label={`Download PNG for ${sectionLabel}`}
-            disabled={!pngExport.enabled || downloadState === "working"}
-            onClick={download}
+            aria-label={`Download SVG for ${sectionLabel}`}
+            disabled={!svgExport.enabled || downloadState === "working"}
+            onClick={() => {
+              if (artwork.current) svgExport.onDownload(artwork.current, section.number);
+            }}
           >
-            {downloadState === "working" ? "Preparing PNG…" : "Download PNG"}
+            {downloadState === "working" ? "Preparing SVG…" : "Download SVG"}
           </button>
         )}
       </header>
       {downloadState && downloadState !== "working" && (
-        <p className="import-error" role="alert">Could not download the PNG for {sectionLabel}. {downloadState.error}</p>
+        <p className="import-error" role="alert">Could not download the SVG for {sectionLabel}. {downloadState.error}</p>
       )}
       <div className="chart-scroll" tabIndex={0} role="region" aria-label={`Preview of ${sectionLabel}`}>
         <svg
