@@ -47,6 +47,12 @@ const marker = (page) => page.locator(".bead-group-selection-marker");
 const isFocused = (locator) => locator.evaluate((node) => node === document.activeElement);
 const hasFocusRing = (locator) => locator.evaluate((node) => node.matches(":focus-visible"));
 
+async function applyOutline(page, beadGroup, color) {
+  await beadGroup.click();
+  await input(page).fill(color);
+  await editor(page).getByRole("button", { name: "Apply Outline" }).click();
+}
+
 async function assertClosed(page) {
   assert.equal(await editor(page).count(), 0);
   assert.equal(await page.getByRole("button", { pressed: true }).count(), 0);
@@ -824,26 +830,197 @@ test("native steppers, keyboard arrows, typing, and sliders update the layout im
   assert.ok(await isFocused(width));
 });
 
+test("a failed Re-import keeps the paste editable and the last successful Pattern available", async (t) => {
+  const page = await openPattern(t, ["2A", "6A"]);
+  await setSwatches(page, { A: "#abcdef" });
+  await page.getByText("Chart Layout", { exact: true }).click();
+  await page.getByRole("spinbutton", { name: "Bead Group width", exact: true }).fill("60");
+  await applyOutline(page, group(page, 1), "#ae2012");
+  const retainedArtwork = await artwork(page);
+
+  const paste = page.getByLabel("Bead-n-String webpage text");
+  const original = await paste.inputValue();
+  const corrected = original.replace("Synthetic Outline editor", "Corrected Pattern").replace("6A", "5A");
+  const invalid = corrected.replace("5A", "5?");
+  const reimport = page.getByRole("button", { name: "Re-import Pattern", exact: true });
+  const review = page.getByRole("region", { name: "Pattern review" });
+  const preview = page.getByRole("region", { name: "Chart Previews" });
+  const pendingReview = review.getByText(/Showing the last successfully imported Pattern/);
+  const pendingPreview = preview.getByText(/These charts show the last successfully imported Pattern/);
+  const error = page.getByRole("alert");
+
+  await paste.fill(invalid);
+  assert.ok(await pendingReview.isVisible());
+  assert.ok(await pendingPreview.isVisible());
+  await reimport.click();
+  assert.equal(await paste.inputValue(), invalid);
+  assert.equal(await paste.getAttribute("aria-invalid"), "true");
+  assert.match(await error.innerText(), /row 2.*5\?/);
+  assert.ok(await review.getByRole("heading", { name: "Synthetic Outline editor" }).isVisible());
+  assert.ok(await pendingReview.isVisible());
+  assert.ok(await pendingPreview.isVisible());
+  assert.deepEqual(await artwork(page), retainedArtwork);
+  assert.ok(await batchButton(page).isEnabled());
+
+  const invalidRetry = corrected.replace("5A", "0A");
+  await paste.fill(invalidRetry);
+  assert.equal(await paste.getAttribute("aria-invalid"), null);
+  assert.equal(await error.count(), 0);
+  assert.ok(await pendingReview.isVisible());
+  assert.ok(await pendingPreview.isVisible());
+  await reimport.click();
+  assert.match(await error.innerText(), /row 2.*0A.*positive/);
+  assert.equal(await paste.inputValue(), invalidRetry);
+  assert.deepEqual(await artwork(page), retainedArtwork);
+
+  await paste.fill(corrected);
+  await reimport.click();
+  assert.equal(await paste.inputValue(), corrected);
+  assert.ok(await review.getByRole("heading", { name: "Corrected Pattern" }).isVisible());
+  assert.ok(await review.getByText("2 Crochet Rows imported.", { exact: true }).isVisible());
+  assert.equal(await pendingReview.count(), 0);
+  assert.equal(await pendingPreview.count(), 0);
+  assert.equal(await stroke(page, "#ae2012").count(), 1);
+  assert.equal(await page.locator(".chart-preview svg rect").first().getAttribute("width"), "60");
+  assert.ok(await batchButton(page).isEnabled());
+});
+
+test("Re-import retains compatible customizations and reflows the corrected Crochet Rows", async (t) => {
+  const page = await openPattern(t, ["2A 2A", "3A 2B", "2A", "2A"]);
+  await setSwatches(page, { A: "#abcdef", B: "#123456" });
+  for (const [row, color] of [[1, "#ae2012"], [2, "#005f73"], [4, "#ca6702"]]) {
+    const firstGroup = page.getByRole("button", { name: new RegExp(`^Crochet Row ${row}, Bead Group 1,`) });
+    await applyOutline(page, firstGroup, color);
+  }
+  await page.getByText("Indicator Beads", { exact: true }).click();
+  const indicator = page.getByLabel("Indicator Bead Letter");
+  await indicator.selectOption("B");
+  assert.ok(await page.getByText("(2)IB", { exact: true }).isVisible());
+  const sectionSize = page.getByLabel("Crochet Rows per Stringing Section");
+  const merge = page.getByRole("checkbox", { name: "Merge final partial section" });
+  await sectionSize.fill("2");
+  await merge.uncheck();
+  await page.getByText("Chart Layout", { exact: true }).click();
+  const width = page.getByRole("spinbutton", { name: "Bead Group width", exact: true });
+  await width.fill("80");
+
+  const paste = page.getByLabel("Bead-n-String webpage text");
+  const corrected = (await paste.inputValue())
+    .replace("Height: 4 rows", "Height: 3 rows")
+    .replace("2A 2A", "02A  \n  2 A")
+    .replace("3A 2B", `3A ${"2A ".repeat(7)}4C`)
+    .replace("\nSection 4\n2A", "");
+  await paste.fill("Edit Colors\nOriginal\n#abcdef\n#abcdef\nNew\nSubmit\n" + corrected);
+  await page.getByRole("button", { name: "Re-import Pattern", exact: true }).click();
+
+  assert.ok(await page.getByText("3 Crochet Rows imported.", { exact: true }).isVisible());
+  assert.ok(await page.getByText("Outlines were cleared from changed Crochet Row 2.", { exact: true }).isVisible());
+  assert.equal(await stroke(page, "#ae2012").count(), 1);
+  assert.equal(await stroke(page, "#005f73").count(), 0);
+  assert.equal(await stroke(page, "#ca6702").count(), 0);
+  assert.ok(await page.getByText(/Original colors could not be matched.*Assign any unfilled Swatches manually/).isVisible());
+  assert.equal(await indicator.inputValue(), "");
+  assert.equal(await indicator.locator("option", { hasText: /^B$/ }).count(), 0);
+  assert.equal(await page.getByLabel("Hex for Bead Letter A").inputValue(), "#abcdef");
+  assert.equal(await page.getByLabel("Hex for Bead Letter B").count(), 0);
+  assert.equal(await page.getByLabel("Hex for Bead Letter C").inputValue(), "");
+  assert.ok(await batchButton(page).isDisabled());
+  await setSwatches(page, { C: "#987654" });
+  assert.ok(await batchButton(page).isEnabled());
+
+  assert.equal(await sectionSize.inputValue(), "2");
+  assert.equal(await merge.isChecked(), false);
+  const previews = page.getByRole("region", { name: /Preview of Stringing Section/ });
+  assert.equal(await previews.count(), 2);
+  assert.ok(await previews.nth(0).getByText("Row 2", { exact: true }).isVisible());
+  assert.ok(await previews.nth(1).getByText("Row 3", { exact: true }).isVisible());
+  assert.equal(await width.inputValue(), "80");
+  assert.equal(await page.getByRole("button", { name: "Apply suggested layout" }).count(), 0);
+  const firstLabel = previews.nth(0).getByText("(3)A", { exact: true });
+  const wrappedLabel = previews.nth(0).getByText("(4)C", { exact: true });
+  assert.equal(await firstLabel.getAttribute("x"), await wrappedLabel.getAttribute("x"));
+  assert.ok(Number(await wrappedLabel.getAttribute("y")) > Number(await firstLabel.getAttribute("y")));
+});
+
+test("Re-import previews a smaller label font at the preferred Bead Group width until Apply", async (t) => {
+  const page = await openPattern(t, ["1W"]);
+  await setSwatches(page, { W: "#abcdef" });
+  await page.getByText("Chart Layout", { exact: true }).click();
+  const width = page.getByRole("spinbutton", { name: "Bead Group width", exact: true });
+  const fontSize = page.getByRole("spinbutton", { name: "Bead Group label font size", exact: true });
+  const paste = page.getByLabel("Bead-n-String webpage text");
+  const original = await paste.inputValue();
+  const reimport = page.getByRole("button", { name: "Re-import Pattern", exact: true });
+  const apply = page.getByRole("button", { name: "Apply suggested layout" });
+  const temporary = page.getByText(/These charts use a temporary layout/);
+  const download = page.getByRole("button", { name: "Download SVG for Stringing Section 1" });
+
+  await paste.fill(original.replace("1W", "999W"));
+  await reimport.click();
+  assert.equal(await width.inputValue(), "49");
+  assert.equal(await fontSize.inputValue(), "12");
+  const label = page.getByText("(999)W", { exact: true });
+  assert.equal(await label.getAttribute("font-size"), "12");
+  assert.ok(await temporary.isVisible());
+  assert.ok(await download.isDisabled());
+  assert.ok(await batchButton(page).isDisabled());
+
+  await paste.fill(original);
+  await reimport.click();
+  assert.equal(await fontSize.inputValue(), "16");
+  assert.equal(await temporary.count(), 0);
+  assert.ok(await download.isEnabled());
+
+  await paste.fill(original.replace("1W", "999W"));
+  await reimport.click();
+  await apply.click();
+  assert.equal(await label.getAttribute("font-size"), "12");
+  assert.equal(await temporary.count(), 0);
+  assert.ok(await download.isEnabled());
+  assert.ok(await batchButton(page).isEnabled());
+});
+
+test("Re-import accepts valid Crochet Rows and offers Reset when no readable layout fits", async (t) => {
+  const page = await openPattern(t, ["1W", "2W"]);
+  await setSwatches(page, { W: "#abcdef" });
+  await page.getByText("Chart Layout", { exact: true }).click();
+  const margin = page.getByRole("spinbutton", { name: "Outer margin", exact: true });
+  await margin.fill("299");
+  assert.equal(await margin.getAttribute("aria-invalid"), null);
+  const paste = page.getByLabel("Bead-n-String webpage text");
+  await paste.fill((await paste.inputValue()).replace("2W", "9007199254740991W"));
+  await page.getByRole("button", { name: "Re-import Pattern", exact: true }).click();
+
+  assert.ok(await page.getByText("2 Crochet Rows imported.", { exact: true }).isVisible());
+  const preview = page.getByRole("region", { name: "Chart Previews" });
+  assert.match(await preview.getByRole("alert").innerText(),
+    /\(9007199254740991\)W in Crochet Row 2.*Reduce the outer margin.*Reset layout/);
+  assert.equal(await preview.getByRole("region", { name: /Preview of Stringing Section/ }).count(), 0);
+  assert.ok(await batchButton(page).isDisabled());
+
+  await page.getByRole("button", { name: "Reset layout", exact: true }).click();
+  assert.equal(await preview.getByRole("alert").count(), 0);
+  assert.ok(await page.getByText("(9007199254740991)W", { exact: true }).isVisible());
+  assert.ok(await page.getByRole("button", { name: "Apply suggested layout" }).isVisible());
+  assert.ok(await batchButton(page).isDisabled());
+});
+
 test("live layout edits preserve re-import recovery and New Pattern preferences", async (t) => {
   const page = await openPattern(t, ["2A", "6A"]);
   await setSwatches(page, { A: "#abcdef" });
-  await page.getByLabel("Crochet Rows per Stringing Section").fill("1");
+  const sectionSize = page.getByLabel("Crochet Rows per Stringing Section");
+  const merge = page.getByRole("checkbox", { name: "Merge final partial section" });
+  await sectionSize.fill("1");
+  await merge.uncheck();
   await page.getByText("Chart Layout", { exact: true }).click();
   const width = page.getByRole("spinbutton", { name: "Bead Group width", exact: true });
   const artworkWidth = () => page.locator(".chart-preview svg rect").first().getAttribute("width");
   await width.fill("60");
   assert.equal(await artworkWidth(), "60");
-  await group(page, 1).click();
-  await input(page).fill("#ae2012");
-  await editor(page).getByRole("button", { name: "Apply Outline" }).click();
+  await applyOutline(page, group(page, 1), "#ae2012");
 
   const paste = page.getByLabel("Bead-n-String webpage text");
   const original = await paste.inputValue();
-  await paste.fill("invalid");
-  await page.getByRole("button", { name: "Re-import Pattern", exact: true }).click();
-  assert.ok(await batchButton(page).isEnabled());
-  assert.equal(await stroke(page, "#ae2012").count(), 1);
-  assert.equal(await artworkWidth(), "60");
   await paste.fill(original.replace("6A", "9007199254740991A"));
   await page.getByRole("button", { name: "Re-import Pattern", exact: true }).click();
   assert.ok(await batchButton(page).isDisabled());
@@ -852,10 +1029,18 @@ test("live layout edits preserve re-import recovery and New Pattern preferences"
   await width.fill(String(suggestionWidth));
   assert.equal(await artworkWidth(), String(suggestionWidth));
   assert.ok(await batchButton(page).isDisabled());
+  await sectionSize.fill("0");
+  const invalid = original.replace("6A", "0A");
+  await paste.fill(invalid);
+  await page.getByRole("button", { name: "Re-import Pattern", exact: true }).click();
+  assert.equal(await paste.getAttribute("aria-invalid"), "true");
 
   await page.getByRole("button", { name: "New Pattern", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Cancel" }).click();
+  assert.equal(await paste.inputValue(), invalid);
+  assert.equal(await paste.getAttribute("aria-invalid"), "true");
+  assert.equal(await sectionSize.inputValue(), "0");
   assert.equal(await artworkWidth(), String(suggestionWidth));
   assert.ok(await batchButton(page).isDisabled());
   await page.getByRole("button", { name: "Apply suggested layout" }).click();
@@ -865,10 +1050,12 @@ test("live layout edits preserve re-import recovery and New Pattern preferences"
   await dialog.getByRole("button", { name: "Discard and start New Pattern" }).click();
   assert.equal(await batchButton(page).count(), 0);
   assert.equal(await paste.inputValue(), "");
+  assert.equal(await paste.getAttribute("aria-invalid"), null);
   await paste.fill(original);
   await page.getByRole("button", { name: "Import Pattern", exact: true }).click();
   assert.equal(await artworkWidth(), String(suggestionWidth));
-  assert.equal(await page.getByLabel("Crochet Rows per Stringing Section").inputValue(), "1");
+  assert.equal(await sectionSize.inputValue(), "1");
+  assert.equal(await merge.isChecked(), false);
   assert.equal(await stroke(page, "#ae2012").count(), 0);
   assert.ok(await batchButton(page).isDisabled());
   await setSwatches(page, { A: "#123456" });
