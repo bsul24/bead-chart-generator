@@ -93,6 +93,8 @@
 - The designer confirmed that skipped stitches near the end of the pattern let the bag bottom taper. An indicator bead precedes a skipped stitch and is usually a different color. Placement generally follows a pattern, but the exact rules are unresolved.
 - Inferring skipped-stitch positions algorithmically is an unverified hypothesis. Investigation is deferred until work on the visual preview begins.
 
+See [Native authoring discovery](native-authoring-discovery.md) for subsequent evidence about stitch geometry, the Visual Preview, and the authoring pilot.
+
 ## Implementation verification
 
 - Use both PDF/text reference pairs to verify import fidelity. Use the chart mockups as layout references.
