@@ -862,8 +862,16 @@ test("a failed Re-import keeps the paste editable and the last successful Patter
   assert.deepEqual(await artwork(page), retainedArtwork);
   assert.ok(await batchButton(page).isEnabled());
 
+  await page.reload();
+  assert.equal(await paste.inputValue(), invalid);
+  assert.match(await error.innerText(), /row 2.*5\?/);
+  assert.deepEqual(await artwork(page), retainedArtwork);
+  assert.ok(await pendingPreview.isVisible());
+
   const invalidRetry = corrected.replace("5A", "0A");
   await paste.fill(invalidRetry);
+  await page.reload();
+  assert.equal(await paste.inputValue(), invalidRetry);
   assert.equal(await paste.getAttribute("aria-invalid"), null);
   assert.equal(await error.count(), 0);
   assert.ok(await pendingReview.isVisible());
@@ -940,6 +948,9 @@ test("Re-import retains compatible customizations and reflows the corrected Croc
   const wrappedLabel = previews.nth(0).getByText("(4)C", { exact: true });
   assert.equal(await firstLabel.getAttribute("x"), await wrappedLabel.getAttribute("x"));
   assert.ok(Number(await wrappedLabel.getAttribute("y")) > Number(await firstLabel.getAttribute("y")));
+  await page.reload();
+  assert.equal(await page.getByText(/Outlines were cleared from changed Crochet Row/).count(), 0);
+  assert.ok(await page.getByText(/Original colors could not be matched.*Assign any unfilled Swatches manually/).isVisible());
 });
 
 test("Re-import previews a smaller label font at the preferred Bead Group width until Apply", async (t) => {
@@ -973,11 +984,24 @@ test("Re-import previews a smaller label font at the preferred Bead Group width 
 
   await paste.fill(original.replace("1W", "999W"));
   await reimport.click();
+  const storedSuggestion = await savedDraft(page);
+  await fontSize.fill("11");
+  assert.equal(await label.getAttribute("font-size"), "11");
+  assert.equal(await savedDraft(page), storedSuggestion);
+  await page.reload();
+  await page.getByText("Chart Layout", { exact: true }).click();
+  assert.equal(await fontSize.inputValue(), "12");
+  assert.ok(await download.isDisabled());
+  assert.ok(await batchButton(page).isDisabled());
   await apply.click();
   assert.equal(await label.getAttribute("font-size"), "12");
   assert.equal(await temporary.count(), 0);
   assert.ok(await download.isEnabled());
   assert.ok(await batchButton(page).isEnabled());
+  await page.reload();
+  assert.equal(await label.getAttribute("font-size"), "12");
+  assert.equal(await temporary.count(), 0);
+  await batchButton(page).and(page.locator("button:enabled")).waitFor();
 });
 
 test("Re-import accepts valid Crochet Rows and offers Reset when no readable layout fits", async (t) => {
@@ -990,6 +1014,7 @@ test("Re-import accepts valid Crochet Rows and offers Reset when no readable lay
   const paste = page.getByLabel("Bead-n-String webpage text");
   await paste.fill((await paste.inputValue()).replace("2W", "9007199254740991W"));
   await page.getByRole("button", { name: "Re-import Pattern", exact: true }).click();
+  await page.reload();
 
   assert.ok(await page.getByText("2 Crochet Rows imported.", { exact: true }).isVisible());
   const preview = page.getByRole("region", { name: "Chart Previews" });
@@ -998,6 +1023,7 @@ test("Re-import accepts valid Crochet Rows and offers Reset when no readable lay
   assert.equal(await preview.getByRole("region", { name: /Preview of Stringing Section/ }).count(), 0);
   assert.ok(await batchButton(page).isDisabled());
 
+  await page.getByText("Chart Layout", { exact: true }).click();
   await page.getByRole("button", { name: "Reset layout", exact: true }).click();
   assert.equal(await preview.getByRole("alert").count(), 0);
   assert.ok(await page.getByText("(9007199254740991)W", { exact: true }).isVisible());
@@ -1035,9 +1061,11 @@ test("live layout edits preserve re-import recovery and New Pattern preferences"
   await page.getByRole("button", { name: "Re-import Pattern", exact: true }).click();
   assert.equal(await paste.getAttribute("aria-invalid"), "true");
 
+  const beforeCancel = await savedDraft(page);
   await page.getByRole("button", { name: "New Pattern", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Cancel" }).click();
+  assert.equal(await savedDraft(page), beforeCancel);
   assert.equal(await paste.inputValue(), invalid);
   assert.equal(await paste.getAttribute("aria-invalid"), "true");
   assert.equal(await sectionSize.inputValue(), "0");
@@ -1048,6 +1076,7 @@ test("live layout edits preserve re-import recovery and New Pattern preferences"
 
   await page.getByRole("button", { name: "New Pattern", exact: true }).click();
   await dialog.getByRole("button", { name: "Discard and start New Pattern" }).click();
+  await page.reload();
   assert.equal(await batchButton(page).count(), 0);
   assert.equal(await paste.inputValue(), "");
   assert.equal(await paste.getAttribute("aria-invalid"), null);
@@ -1060,4 +1089,373 @@ test("live layout edits preserve re-import recovery and New Pattern preferences"
   assert.ok(await batchButton(page).isDisabled());
   await setSwatches(page, { A: "#123456" });
   assert.ok(await batchButton(page).isEnabled());
+});
+
+const draftKey = "bead-chart-generator:draft";
+const savedDraft = (page) => page.evaluate((key) => localStorage.getItem(key), draftKey);
+const seedDraft = (page, value) => page.evaluate(({ key, value }) => localStorage.setItem(key, value), {
+  key: draftKey, value,
+});
+
+function interceptDraftStorage({ key, denyReads = false }) {
+  const { getItem, setItem } = Storage.prototype;
+  window.denyDraftReads = denyReads;
+  Storage.prototype.getItem = function (name) {
+    if (name === key && window.denyDraftReads) throw new DOMException("Read denied", "SecurityError");
+    return getItem.call(this, name);
+  };
+  Storage.prototype.setItem = function (name, value) {
+    if (name === key && window.denyDraftWrites) throw new DOMException("Storage full", "QuotaExceededError");
+    return setItem.call(this, name, value);
+  };
+}
+
+test("a draft restores raw Swatches, Outlines, the Indicator Bead Letter, and Layout and Grouping Preferences across sessions", async (t) => {
+  const page = await openPattern(t);
+  const paste = page.getByLabel("Bead-n-String webpage text");
+  const source = await readFile(new URL("../src/lib/fixtures/reordered-original-swatches.txt", import.meta.url), "utf8");
+  await paste.fill(source);
+  await page.getByRole("button", { name: "Re-import Pattern", exact: true }).click();
+  const clearedSwatch = page.getByLabel("Hex for Bead Letter C");
+  await setSwatches(page, {});
+  assert.equal(await clearedSwatch.inputValue(), "#bee123");
+  await setSwatches(page, { A: " #aBc ", B: "invalid", C: "" });
+  await applyOutline(page, page.getByRole("button", { name: "Crochet Row 1, Bead Group 1, (2)B" }), "#a20");
+  await page.getByText("Indicator Beads", { exact: true }).click();
+  await page.getByLabel("Indicator Bead Letter").selectOption("B");
+  const rowsPerSection = page.getByLabel("Crochet Rows per Stringing Section");
+  await rowsPerSection.fill("1");
+  await page.getByRole("checkbox", { name: "Merge final partial section" }).uncheck();
+  await page.getByText("Chart Layout", { exact: true }).click();
+  const layoutFields = [
+    ["Bead Group width", "60"], ["Bead Group height", "34"], ["Bead Group label font size", "17"],
+    ["Horizontal group gap", "6"], ["Continuation line gap", "7"], ["Crochet Row gap", "20"], ["Outer margin", "8"],
+  ];
+  for (const [name, value] of layoutFields) {
+    await page.getByRole("spinbutton", { name, exact: true }).fill(value);
+  }
+  const stored = await savedDraft(page);
+  await rowsPerSection.fill("0");
+  await page.getByRole("spinbutton", { name: "Bead Group width", exact: true }).fill("1");
+  await page.getByRole("button", { name: "Crochet Row 1, Bead Group 1, (2)IB" }).click();
+  await input(page).fill("pending");
+  assert.equal(await savedDraft(page), stored);
+
+  // Differently formatted JSON exposes any rewrite on mount in Strict Mode.
+  const seeded = JSON.stringify(JSON.parse(stored), null, 2);
+  await seedDraft(page, seeded);
+  const pendingSource = source.replace("Palette Sample", "Unsubmitted change");
+  await page.reload();
+  assert.equal(await savedDraft(page), seeded);
+  await paste.fill(pendingSource);
+  await page.reload();
+  assert.equal(await paste.inputValue(), pendingSource);
+  assert.equal(await paste.getAttribute("aria-invalid"), null);
+
+  const storageState = await page.context().storageState();
+  await page.close();
+  const reopened = await browser.newPage({ storageState });
+  t.after(() => reopened.close());
+  await reopened.goto(url);
+  assert.equal(await reopened.getByLabel("Bead-n-String webpage text").inputValue(), pendingSource);
+  assert.ok(await reopened.getByRole("heading", { name: "Palette Sample" }).isVisible());
+  assert.ok(await reopened.getByText(/These charts show the last successfully imported Pattern/).isVisible());
+  await reopened.getByText("Swatches", { exact: true }).click();
+  for (const [letter, value] of Object.entries({ A: " #aBc ", B: "invalid", C: "" })) {
+    assert.equal(await reopened.getByLabel(`Hex for Bead Letter ${letter}`).inputValue(), value);
+  }
+  assert.ok(await batchButton(reopened).isDisabled());
+  assert.equal(await stroke(reopened, "#aa2200").count(), 1);
+  assert.ok(await reopened.getByText("(2)IB", { exact: true }).isVisible());
+  await reopened.getByText("Indicator Beads", { exact: true }).click();
+  assert.equal(await reopened.getByLabel("Indicator Bead Letter").inputValue(), "B");
+  assert.equal(await reopened.getByLabel("Crochet Rows per Stringing Section").inputValue(), "1");
+  assert.equal(await reopened.getByRole("checkbox", { name: "Merge final partial section" }).isChecked(), false);
+  await reopened.getByText("Chart Layout", { exact: true }).click();
+  for (const [name, value] of layoutFields) {
+    assert.equal(await reopened.getByRole("spinbutton", { name, exact: true }).inputValue(), value);
+  }
+  await assertClosed(reopened);
+  assert.ok(await reopened.getByRole("table", { name: "Shopping list discrepancies" }).isVisible());
+});
+
+test("a rejected first import and a draft without Chart Layout Settings both reopen", async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(url);
+  assert.equal(await savedDraft(page), null);
+  const paste = page.getByLabel("Bead-n-String webpage text");
+  const valid = "Download PDF\nFirst Pattern\nDesign Info\nHeight: 1 row\nInstructions\nSection 1\n2A";
+  const invalid = valid.replace("2A", "0A");
+  const submit = page.getByRole("button", { name: "Import Pattern", exact: true });
+  await paste.fill(invalid);
+  await submit.click();
+  await page.reload();
+  assert.equal(await paste.inputValue(), invalid);
+  assert.match(await page.getByRole("alert").innerText(), /row 1.*0A.*positive/);
+  assert.equal(await batchButton(page).count(), 0);
+
+  await paste.fill(valid);
+  await submit.click();
+  const draft = JSON.parse(await savedDraft(page));
+  delete draft.layout;
+  const legacy = JSON.stringify(draft);
+  await seedDraft(page, legacy);
+  await page.reload();
+  assert.ok(await page.getByRole("heading", { name: "First Pattern" }).isVisible());
+  await page.getByText("Chart Layout", { exact: true }).click();
+  assert.equal(await page.getByRole("spinbutton", { name: "Bead Group width", exact: true }).inputValue(), "49");
+  assert.equal(await savedDraft(page), legacy);
+});
+
+test("an ordinary write failure leaves the older draft intact and retries on the next durable edit", async (t) => {
+  const page = await openPattern(t);
+  await setSwatches(page, { A: "#abc" });
+  const previous = await savedDraft(page);
+  await page.evaluate(interceptDraftStorage, { key: draftKey });
+  await page.evaluate(() => { window.denyDraftWrites = true; });
+  await setSwatches(page, { A: "#def" });
+  const unsaved = page.getByRole("alert").filter({ hasText: /Recent changes are unsaved/ });
+  assert.ok(await unsaved.isVisible());
+  assert.equal(await savedDraft(page), previous);
+  assert.equal(await page.getByLabel("Hex for Bead Letter A").inputValue(), "#def");
+
+  await page.evaluate(() => { window.denyDraftWrites = false; });
+  const rows = page.getByLabel("Crochet Rows per Stringing Section");
+  await rows.fill("0");
+  assert.equal(await savedDraft(page), previous);
+  assert.ok(await unsaved.isVisible());
+  await rows.fill("2");
+  assert.equal(await unsaved.count(), 0);
+  await page.reload();
+  await page.getByText("Swatches", { exact: true }).click();
+  assert.equal(await page.getByLabel("Hex for Bead Letter A").inputValue(), "#def");
+  assert.equal(await rows.inputValue(), "2");
+});
+
+test("malformed, unsupported, and unreconstructable drafts are protected until explicit replacement", async (t) => {
+  const page = await openPattern(t);
+  const valid = JSON.parse(await savedDraft(page));
+  const unusableDrafts = [
+    "{ ",
+    JSON.stringify({ ...valid, version: 2 }),
+    JSON.stringify({ ...valid, accepted: { ...valid.accepted, source: "" } }),
+  ];
+  const paste = page.getByLabel("Bead-n-String webpage text");
+  const replace = page.getByRole("button", { name: "Replace saved draft with current workspace" });
+  for (const value of unusableDrafts) {
+    await seedDraft(page, value);
+    await page.reload();
+    assert.equal(await paste.inputValue(), "");
+    assert.ok(await page.getByRole("alert").filter({ hasText: /Automatic saving is paused/ }).isVisible());
+    await paste.fill(valid.source);
+    await page.getByRole("button", { name: "Import Pattern", exact: true }).click();
+    assert.ok(await page.getByRole("heading", { name: "Synthetic Outline editor" }).isVisible());
+    assert.equal(await savedDraft(page), value);
+    await replace.click();
+    assert.equal(await replace.count(), 0);
+    await page.reload();
+    assert.equal(await paste.inputValue(), valid.source);
+    assert.ok(await page.getByRole("heading", { name: "Synthetic Outline editor" }).isVisible());
+  }
+});
+
+test("a denied read stays protected through Discard anyway and a failed explicit replacement", async (t) => {
+  const page = await openPattern(t);
+  const previous = await savedDraft(page);
+  await page.addInitScript(interceptDraftStorage, { key: draftKey, denyReads: true });
+  await page.reload();
+  const paste = page.getByLabel("Bead-n-String webpage text");
+  assert.equal(await paste.inputValue(), "");
+  await page.evaluate(() => { window.denyDraftReads = false; });
+  await paste.fill("In-memory paste");
+  assert.equal(await savedDraft(page), previous);
+
+  await page.evaluate(() => { window.denyDraftWrites = true; });
+  await page.getByRole("button", { name: "New Pattern", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Replace saved draft and start New Pattern" }).click();
+  assert.ok(await dialog.getByRole("alert").filter({ hasText: /empty draft could not be saved/ }).isVisible());
+  await dialog.getByRole("button", { name: "Retry", exact: true }).click();
+  assert.ok(await dialog.getByRole("alert").filter({ hasText: /empty draft could not be saved/ }).isVisible());
+  assert.equal(await savedDraft(page), previous);
+  await page.evaluate(() => { window.denyDraftWrites = false; });
+  await dialog.getByRole("button", { name: "Discard anyway" }).click();
+  const older = page.getByRole("alert").filter({ hasText: /older draft may reappear/ });
+  assert.ok(await older.isVisible());
+  assert.equal(await paste.inputValue(), "");
+  assert.equal(await savedDraft(page), previous);
+
+  await paste.fill("Replacement paste");
+  assert.equal(await savedDraft(page), previous);
+  const replace = page.getByRole("button", { name: "Replace saved draft with current workspace" });
+  await page.evaluate(() => { window.denyDraftWrites = true; });
+  await replace.click();
+  assert.ok(await page.getByRole("alert").filter({ hasText: /could not be replaced/ }).isVisible());
+  assert.equal(await paste.inputValue(), "Replacement paste");
+  assert.equal(await savedDraft(page), previous);
+  await page.evaluate(() => { window.denyDraftWrites = false; });
+  await replace.click();
+  assert.equal(await replace.count(), 0);
+  assert.equal(JSON.parse(await savedDraft(page)).source, "Replacement paste");
+  await paste.fill("Autosave resumed");
+  assert.equal(JSON.parse(await savedDraft(page)).source, "Autosave resumed");
+});
+
+test("confirmed New Pattern replaces a protected draft and restores autosave", async (t) => {
+  const page = await openPattern(t);
+  const { source } = JSON.parse(await savedDraft(page));
+  const unreadable = "{ ";
+  const paste = page.getByLabel("Bead-n-String webpage text");
+  const rows = page.getByLabel("Crochet Rows per Stringing Section");
+  const merge = page.getByRole("checkbox", { name: "Merge final partial section" });
+  const width = page.getByRole("spinbutton", { name: "Bead Group width", exact: true });
+  const replace = page.getByRole("button", { name: "Replace saved draft with current workspace" });
+  const newPattern = page.getByRole("button", { name: "New Pattern", exact: true });
+  const dialog = page.getByRole("dialog");
+  const confirm = dialog.getByRole("button", { name: "Replace saved draft and start New Pattern" });
+  const importPattern = page.getByRole("button", { name: "Import Pattern", exact: true });
+
+  for (const retry of [false, true]) {
+    await seedDraft(page, unreadable);
+    await page.reload();
+    await paste.fill(source);
+    await importPattern.click();
+    await rows.fill("2");
+    await merge.uncheck();
+    await page.getByText("Chart Layout", { exact: true }).click();
+    await width.fill("60");
+    assert.equal(await savedDraft(page), unreadable);
+
+    await newPattern.click();
+    await confirm.waitFor();
+    assert.equal(await savedDraft(page), unreadable);
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    assert.equal(await paste.inputValue(), source);
+    assert.equal(await savedDraft(page), unreadable);
+
+    await page.evaluate(interceptDraftStorage, { key: draftKey });
+    await page.evaluate((denyWrites) => { window.denyDraftWrites = denyWrites; }, retry);
+    await newPattern.click();
+    await confirm.click();
+    if (retry) {
+      assert.equal(await savedDraft(page), unreadable);
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      assert.equal(await paste.inputValue(), source);
+      assert.equal(await width.inputValue(), "60");
+      await newPattern.click();
+      await confirm.click();
+      await page.evaluate(() => { window.denyDraftWrites = false; });
+      await dialog.getByRole("button", { name: "Retry", exact: true }).click();
+    }
+    assert.equal(await paste.inputValue(), "");
+    assert.equal(await replace.count(), 0);
+    const resetDraft = JSON.parse(await savedDraft(page));
+    assert.equal(resetDraft.source, "");
+    assert.equal(resetDraft.accepted, undefined);
+    assert.deepEqual(resetDraft.grouping, { rowsPerSection: 2, mergeFinalPartialSection: false });
+    assert.equal(resetDraft.layout.groupWidth, 60);
+    await paste.fill("Autosave resumed");
+    assert.equal(JSON.parse(await savedDraft(page)).source, "Autosave resumed");
+    await page.reload();
+    assert.equal(await paste.inputValue(), "Autosave resumed");
+    assert.equal(await batchButton(page).count(), 0);
+    await paste.fill(source);
+    await importPattern.click();
+    await page.getByText("Chart Layout", { exact: true }).click();
+    assert.equal(await rows.inputValue(), "2");
+    assert.equal(await merge.isChecked(), false);
+    assert.equal(await width.inputValue(), "60");
+  }
+});
+
+test("New Pattern preserves the current workspace on a failed write and Retry saves the reset", async (t) => {
+  const page = await openPattern(t);
+  await setSwatches(page, { A: "#abc" });
+  await applyOutline(page, group(page, 1), "#a20");
+  await page.getByText("Chart Layout", { exact: true }).click();
+  await page.getByRole("spinbutton", { name: "Bead Group width", exact: true }).fill("32");
+  const previous = await savedDraft(page);
+  const paste = page.getByLabel("Bead-n-String webpage text");
+  const accepted = await paste.inputValue();
+  await page.evaluate(interceptDraftStorage, { key: draftKey });
+  await page.evaluate(() => { window.denyDraftWrites = true; });
+  const dialog = page.getByRole("dialog");
+  const newPattern = page.getByRole("button", { name: "New Pattern", exact: true });
+  const confirm = dialog.getByRole("button", { name: "Discard and start New Pattern" });
+  await newPattern.click();
+  await confirm.click();
+  assert.ok(await dialog.getByRole("alert").filter({ hasText: /empty draft could not be saved/ }).isVisible());
+  assert.equal(await savedDraft(page), previous);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.equal(await paste.inputValue(), accepted);
+  assert.equal(await stroke(page, "#aa2200").count(), 1);
+  assert.ok(await batchButton(page).isEnabled());
+
+  await newPattern.click();
+  await confirm.click();
+  await page.evaluate(() => { window.denyDraftWrites = false; });
+  await dialog.getByRole("button", { name: "Retry", exact: true }).click();
+  await page.reload();
+  assert.equal(await paste.inputValue(), "");
+  assert.equal(await batchButton(page).count(), 0);
+  const nextSource = await readFile(new URL("../src/lib/fixtures/reordered-original-swatches.txt", import.meta.url), "utf8");
+  await paste.fill(nextSource.replace("4C 3A", "4C 9007199254740991A"));
+  await page.getByRole("button", { name: "Import Pattern", exact: true }).click();
+  await setSwatches(page, {});
+  assert.equal(await page.getByLabel("Hex for Bead Letter A").inputValue(), "#0000ab");
+  assert.equal(await stroke(page, "#aa2200").count(), 0);
+  assert.ok(await page.getByText(/These charts use a temporary layout/).isVisible());
+  assert.ok(await batchButton(page).isDisabled());
+});
+
+test("Discard anyway clears only the current workspace and autosave resumes after a durable edit", async (t) => {
+  const page = await openPattern(t);
+  const previous = await savedDraft(page);
+  await page.evaluate(interceptDraftStorage, { key: draftKey });
+  await page.evaluate(() => { window.denyDraftWrites = true; });
+  await page.getByRole("button", { name: "New Pattern", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Discard and start New Pattern" }).click();
+  await page.evaluate(() => { window.denyDraftWrites = false; });
+  await dialog.getByRole("button", { name: "Discard anyway" }).click();
+
+  const paste = page.getByLabel("Bead-n-String webpage text");
+  assert.equal(await paste.inputValue(), "");
+  assert.equal(await batchButton(page).count(), 0);
+  assert.ok(await isFocused(paste));
+  const warning = page.getByRole("alert").filter({ hasText: /older draft may reappear/ });
+  assert.ok(await warning.isVisible());
+  assert.equal(await savedDraft(page), previous);
+
+  await paste.fill("Fresh paste");
+  assert.equal(await warning.count(), 0);
+  await page.reload();
+  assert.equal(await paste.inputValue(), "Fresh paste");
+  assert.equal(await batchButton(page).count(), 0);
+});
+
+test("Re-import with identical durable values leaves the saved draft alone", async (t) => {
+  const page = await openPattern(t);
+  await applyOutline(page, group(page, 2), "#123");
+  await applyOutline(page, group(page, 1), "#abc");
+  const previous = await savedDraft(page);
+  await page.evaluate(interceptDraftStorage, { key: draftKey });
+  await page.evaluate(() => { window.denyDraftWrites = true; });
+  await page.getByRole("button", { name: "Re-import Pattern", exact: true }).click();
+
+  assert.equal(await page.getByRole("alert").filter({ hasText: /Recent changes are unsaved/ }).count(), 0);
+  assert.equal(await savedDraft(page), previous);
+  assert.equal(await stroke(page, "#112233").count(), 1);
+  assert.equal(await stroke(page, "#aabbcc").count(), 1);
+});
+
+test("a large Crochet Rows per Stringing Section preference reopens as editable digits", async (t) => {
+  const page = await openPattern(t);
+  const rows = page.getByLabel("Crochet Rows per Stringing Section");
+  const largeValue = "1000000000000000000000";
+  await rows.fill(largeValue);
+  await page.reload();
+  assert.equal(await rows.inputValue(), largeValue);
+  assert.equal(await rows.getAttribute("aria-invalid"), null);
 });

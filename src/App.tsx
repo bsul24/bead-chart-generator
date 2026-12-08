@@ -2,26 +2,24 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEven
 import { flushSync } from "react-dom";
 import ChartLayoutControls from "./ChartLayoutControls";
 import { describeBeadGroup, formatBeadGroupLabel } from "./lib/bead-group-label";
-import { reconcileOutlines, type BeadGroupOutlines } from "./lib/bead-group-outlines";
+import { reconcileOutlines } from "./lib/bead-group-outlines";
 import { loadChartFonts } from "./lib/chart-fonts";
 import { getPatternLabelConstraints } from "./lib/chart-layout";
-import { resolveChartLayout, type ChartLayoutChoice } from "./lib/chart-layout-recovery";
+import { resolveChartLayout } from "./lib/chart-layout-recovery";
 import { defaultChartLayoutSettings, type ChartLayoutSettings } from "./lib/chart-layout-settings";
 import { ChartArchiveError, downloadChartSvg, downloadChartSvgArchive } from "./lib/chart-downloads";
 import { ChartSvgError } from "./lib/chart-svg";
-import { importPattern, type PatternImportState } from "./lib/pattern-import";
+import { importPattern } from "./lib/pattern-import";
 import { findShoppingListDiscrepancies } from "./lib/shopping-list";
 import { defaultSectionSettings, deriveStringingSections, getRowsPerSectionError } from "./lib/stringing-sections";
 import { getBeadLetters, getSwatch } from "./lib/swatches";
+import { readDraft, serializeDraft, writeDraft, type WorkspaceDraft } from "./lib/workspace-draft";
 import OutlineControls from "./OutlineControls";
 import StringingChart from "./StringingChart";
 import SwatchControls from "./SwatchControls";
 import "./App.css";
 
-type ImportWorkspace = PatternImportState & {
-  source: string;
-  layout: ChartLayoutChoice;
-  outlines: BeadGroupOutlines;
+type ImportWorkspace = WorkspaceDraft & {
   changedOutlinedRows: number[];
 };
 
@@ -29,8 +27,13 @@ const emptyImportWorkspace: ImportWorkspace = {
   source: "",
   layout: { preferred: defaultChartLayoutSettings },
   outlines: {},
+  grouping: defaultSectionSettings,
   changedOutlinedRows: [],
 };
+
+const unsavedDraftMessage = "Recent changes are unsaved. The app will try to save again after your next edit.";
+const discardedDraftMessage = "The workspace was cleared. An older draft may reappear when you reopen the app.";
+const rowsPerSectionFormat = new Intl.NumberFormat("en-US", { useGrouping: false });
 
 function App() {
   const sourceInput = useRef<HTMLTextAreaElement>(null);
@@ -40,10 +43,17 @@ function App() {
   const outlinePanel = useRef<HTMLDetailsElement>(null);
   const outlineInput = useRef<HTMLInputElement>(null);
   const selectedGroupButton = useRef<HTMLButtonElement>(null);
-  const [workspace, setWorkspace] = useState(emptyImportWorkspace);
-  const { source, lastImport, error, layout, outlines, changedOutlinedRows } = workspace;
-  const [sectionSettings, setSectionSettings] = useState(defaultSectionSettings);
-  const [rowsPerSectionInput, setRowsPerSectionInput] = useState(String(defaultSectionSettings.rowsPerSection));
+  const [initial] = useState(readDraft);
+  const [workspace, setWorkspace] = useState<ImportWorkspace>(() => ({ ...emptyImportWorkspace, ...initial.draft }));
+  const { source, lastImport, error, layout, outlines, grouping: sectionSettings, changedOutlinedRows } = workspace;
+  const [rowsPerSectionInput, setRowsPerSectionInput] = useState(() => rowsPerSectionFormat.format(workspace.grouping.rowsPerSection));
+  const [draftSave, setDraftSave] = useState<{ blocked: boolean; message?: string }>(() => ({
+    blocked: initial.blocked,
+    message: initial.blocked ? "The saved draft could not be opened. Automatic saving is paused." : undefined,
+  }));
+  const [resetFailed, setResetFailed] = useState(false);
+  const { preferred } = layout;
+  const serializedDraft = useMemo(() => serializeDraft(workspace), [workspace]);
   const [sectionSizeError, setSectionSizeError] = useState<string>();
   const [outlineSession, setOutlineSession] = useState<{ groupId: string; dock: "top" | "bottom" }>();
   const patternSession = useRef(0);
@@ -77,6 +87,18 @@ function App() {
   const shoppingListDiscrepancies = pattern ? findShoppingListDiscrepancies(pattern) : [];
   const grouping = pattern && deriveStringingSections(pattern.rows, sectionSettings);
   const hasPendingSource = lastImport && source !== lastImport.source;
+  const confirmResetLabel = draftSave.blocked ? "Replace saved draft and start New Pattern" : "Discard and start New Pattern";
+
+  function updateWorkspace(next: ImportWorkspace) {
+    setWorkspace(next);
+    if (draftSave.blocked) return;
+    const draft = serializeDraft(next);
+    if (draft === serializedDraft) return;
+
+    const saved = writeDraft(draft);
+    const message = saved ? undefined : unsavedDraftMessage;
+    if (message !== draftSave.message) setDraftSave({ blocked: false, message });
+  }
 
   async function downloadSection(artwork: SVGSVGElement, number: number) {
     if (!pattern || !svgExportEnabled || pendingDownloads.current.has(number)) return;
@@ -167,24 +189,41 @@ function App() {
   }
 
   function changeOutline(groupId: string, color?: string) {
-    setWorkspace((current) => {
-      const outlines = { ...current.outlines };
-      if (color) outlines[groupId] = color;
-      else delete outlines[groupId];
-      return { ...current, outlines };
-    });
+    const next = { ...outlines };
+    if (color) next[groupId] = color;
+    else delete next[groupId];
+    updateWorkspace({ ...workspace, outlines: next });
     finishOutlineEditing(true);
   }
 
-  function startNewPattern() {
+  function replaceSavedDraft() {
+    if (writeDraft(serializedDraft)) {
+      setDraftSave({ blocked: false });
+    } else {
+      setDraftSave({ blocked: true, message: "The saved draft could not be replaced. Your current work is still open. Try replacing it again." });
+    }
+  }
+
+  function startNewPattern({ discardAnyway = false } = {}) {
+    const emptyWorkspace = { ...emptyImportWorkspace, layout: { preferred }, grouping: sectionSettings };
+    const emptyDraft = serializeDraft(emptyWorkspace);
+    if (!discardAnyway && !writeDraft(emptyDraft)) {
+      setResetFailed(true);
+      return;
+    }
+
+    setDraftSave({
+      blocked: discardAnyway && draftSave.blocked,
+      message: discardAnyway ? discardedDraftMessage : undefined,
+    });
     patternSession.current += 1;
     setBatchDownload((current) => current && "progress" in current ? current : undefined);
     setSectionDownloads((current) => Object.fromEntries(
       Object.entries(current).filter(([, status]) => status === "working"),
     ));
-    setWorkspace(({ layout }) => ({ ...emptyImportWorkspace, layout: { preferred: layout.preferred } }));
+    setWorkspace(emptyWorkspace);
     setOutlineSession(undefined);
-    setRowsPerSectionInput(String(sectionSettings.rowsPerSection));
+    setRowsPerSectionInput(rowsPerSectionFormat.format(sectionSettings.rowsPerSection));
     setSectionSizeError(undefined);
     newPatternDialog.current?.close();
     sourceInput.current?.focus();
@@ -194,42 +233,40 @@ function App() {
     event.preventDefault();
     const nextImport = importPattern(source, lastImport);
     if (nextImport.error || !nextImport.lastImport) {
-      setWorkspace({ ...workspace, error: nextImport.error });
+      updateWorkspace({ ...workspace, error: nextImport.error });
       return;
     }
 
     const nextRows = nextImport.lastImport.pattern.rows;
     const reconciled = reconcileOutlines(outlines, patternRows ?? [], nextRows);
-    setWorkspace({
+    updateWorkspace({
       source,
       lastImport: nextImport.lastImport,
       ...reconciled,
       layout: resolveChartLayout(layout.preferred, getPatternLabelConstraints(nextRows)),
+      grouping: sectionSettings,
     });
     setOutlineSession(undefined);
   }
 
   function changeLayout(settings: ChartLayoutSettings) {
-    setWorkspace((current) => ({
-      ...current,
-      layout: current.layout.recovery
-        ? { preferred: current.layout.preferred, recovery: { kind: "suggestion", settings } }
+    updateWorkspace({
+      ...workspace,
+      layout: layout.recovery
+        ? { preferred, recovery: { kind: "suggestion", settings } }
         : { preferred: settings },
-    }));
+    });
   }
 
   function resetLayout() {
-    setWorkspace((current) => ({
-      ...current,
-      layout: resolveChartLayout(current.layout.preferred, labelConstraints, defaultChartLayoutSettings),
-    }));
+    updateWorkspace({
+      ...workspace,
+      layout: resolveChartLayout(preferred, labelConstraints, defaultChartLayoutSettings),
+    });
   }
 
   function applySuggestedLayout() {
-    setWorkspace((current) => {
-      const { recovery } = current.layout;
-      return recovery?.kind === "suggestion" ? { ...current, layout: { preferred: recovery.settings } } : current;
-    });
+    if (recovery?.kind === "suggestion") updateWorkspace({ ...workspace, layout: { preferred: recovery.settings } });
   }
 
   function changeRowsPerSection(value: string) {
@@ -239,38 +276,41 @@ function App() {
     const error = getRowsPerSectionError(rowsPerSection);
     setSectionSizeError(error);
     if (!error) {
-      setSectionSettings((settings) => ({ ...settings, rowsPerSection }));
+      updateWorkspace({ ...workspace, grouping: { ...sectionSettings, rowsPerSection } });
     }
   }
 
   function changeSwatch(letter: string, input: string) {
-    setWorkspace((current) => {
-      const lastImport = current.lastImport;
-      if (!lastImport) return current;
-      const { pattern } = lastImport;
-      return {
-        ...current,
-        lastImport: {
-          ...lastImport,
-          pattern: { ...pattern, colors: { ...pattern.colors, [letter]: input } },
-        },
-      };
+    if (!lastImport) return;
+    const { pattern } = lastImport;
+    updateWorkspace({
+      ...workspace,
+      lastImport: {
+        ...lastImport,
+        pattern: { ...pattern, colors: { ...pattern.colors, [letter]: input } },
+      },
     });
   }
 
   function changeIndicatorBeadLetter(value: string) {
-    setWorkspace((current) => {
-      if (!current.lastImport) return current;
-      return {
-        ...current,
-        lastImport: { ...current.lastImport, indicatorBeadLetter: value || undefined },
-      };
+    if (!lastImport) return;
+    updateWorkspace({
+      ...workspace,
+      lastImport: { ...lastImport, indicatorBeadLetter: value || undefined },
     });
   }
 
   return (
     <main className="import-workspace">
       <h1>Bead Chart Generator</h1>
+      {draftSave.message && (
+        <div className="import-panel draft-storage-warning">
+          <p className="import-error" role="alert">{draftSave.message}</p>
+          {draftSave.blocked && (
+            <button type="button" onClick={replaceSavedDraft}>Replace saved draft with current workspace</button>
+          )}
+        </div>
+      )}
       <div className="import-layout">
         <section className="import-panel" aria-labelledby="import-heading">
           <h2 id="import-heading">{lastImport ? "Correct the current Pattern" : "Import a Pattern"}</h2>
@@ -286,7 +326,7 @@ function App() {
               value={source}
               onChange={(event) => {
                 const source = event.currentTarget.value;
-                setWorkspace((current) => ({ ...current, source, error: undefined }));
+                updateWorkspace({ ...workspace, source, error: undefined });
               }}
               spellCheck={false}
               rows={12}
@@ -294,7 +334,10 @@ function App() {
             {error && <p className="import-error" id="import-error" role="alert">{error}</p>}
             <div className="import-actions">
               <button type="submit">{lastImport ? "Re-import Pattern" : "Import Pattern"}</button>
-              <button type="button" className="secondary-button" onClick={() => newPatternDialog.current?.showModal()}>New Pattern</button>
+              <button type="button" className="secondary-button" onClick={() => {
+                setResetFailed(false);
+                newPatternDialog.current?.showModal();
+              }}>New Pattern</button>
             </div>
           </form>
           <dialog
@@ -304,10 +347,21 @@ function App() {
             aria-describedby="new-pattern-description"
           >
             <h2 id="new-pattern-heading">Start a New Pattern?</h2>
-            <p id="new-pattern-description">This discards the current Pattern, paste, Swatch edits, and Outlines. Your layout and grouping preferences will carry forward.</p>
+            <p id="new-pattern-description">
+              This discards the current Pattern, paste, Swatch edits, and Outlines. Your layout and grouping preferences will carry forward.
+              {draftSave.blocked && " Confirming also replaces the protected saved draft with an empty draft."}
+            </p>
+            {resetFailed && (
+              <p className="import-error" role="alert">
+                The empty draft could not be saved. Retry or discard your current work in this tab. If you discard, an older draft may reappear.
+              </p>
+            )}
             <div className="import-actions">
               <button type="button" className="secondary-button" onClick={() => newPatternDialog.current?.close()}>Cancel</button>
-              <button type="button" onClick={startNewPattern}>Discard and start New Pattern</button>
+              <button type="button" onClick={() => startNewPattern()}>{resetFailed ? "Retry" : confirmResetLabel}</button>
+              {resetFailed && (
+                <button type="button" className="secondary-button" onClick={() => startNewPattern({ discardAnyway: true })}>Discard anyway</button>
+              )}
             </div>
           </dialog>
         </section>
@@ -424,7 +478,7 @@ function App() {
                     checked={sectionSettings.mergeFinalPartialSection}
                     onChange={(event) => {
                       const mergeFinalPartialSection = event.currentTarget.checked;
-                      setSectionSettings((settings) => ({ ...settings, mergeFinalPartialSection }));
+                      updateWorkspace({ ...workspace, grouping: { ...sectionSettings, mergeFinalPartialSection } });
                     }}
                   />
                   Merge final partial section
