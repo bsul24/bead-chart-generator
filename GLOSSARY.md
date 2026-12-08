@@ -19,6 +19,21 @@ A formatted document the designer provides to customers for a bead-crochet patte
 **Crochet Row**
 One numbered row of bead instructions. Bead-n-String labels each crochet row “Section.”
 
+**Design Row**
+One row of positions in the editable bead layout, including any extra bead for **Spiral Compensation** and any **Skipped Stitches**.
+
+**Spiral Compensation**
+One extra bead in every third **Design Row**, starting with Row 1, to keep the motif aligned as the work spirals.
+
+**Unassigned Bead Position**
+A paintable position in a **Design Row** that has no bead color assigned.
+
+**Stringing Order**
+The order in which beads are put onto the thread, read left to right in the displayed stringing instructions.
+
+**Crochet Order**
+The order in which the strung beads are crocheted, starting with the last bead strung in the batch.
+
 **Bead Group**
 One quantity-and-letter instruction within a **Crochet Row**, such as `12C` for twelve beads of color C. Adjacent groups can have the same letter.
 
@@ -30,6 +45,12 @@ The fill color assigned to a **Bead Letter** throughout a **Pattern**. The desig
 
 **Outline**
 An optional colored border applied to an individual **Bead Group** in a **Stringing Chart**.
+
+**First-Row Marker**
+An optional chart cue that isolates and highlights the bead at the last stitch of the first crochet round.
+
+**Seam Offset**
+A shift of the editing view around the **Pattern**’s circumference to work across the seam while preserving bead placement and **Stringing Order**.
 
 **Stringing Section**
 A batch of consecutive **Crochet Rows** that the customer pre-strings together before crocheting that part of the pattern.
@@ -53,10 +74,10 @@ The designer's preferred **Chart Layout Settings**, rows per **Stringing Section
 A full-pattern view with one cell per bead and blank cells showing skipped stitch positions where needed.
 
 **Indicator Bead**
-A bead that precedes a **Skipped Stitch** and cues the crocheter to work a decrease. It is usually a different color from the surrounding beads.
+A bead position beside a **Skipped Stitch** that helps cue a decrease. Its color can be assigned or changed independently of its role.
 
 **Indicator Bead Group**
-A **Bead Group** of exactly two or six beads whose letter matches the pattern’s designated indicator bead letter. The **Stringing Chart** labels these groups `(2)IB` or `(6)IB` and retains their fill color.
+A **Bead Group** in an imported **Stringing Chart** labeled `(2)IB` or `(6)IB` when its letter matches the Pattern’s designated indicator bead letter. The group retains its fill color.
 
 **Skipped Stitch**
-A stitch skipped near the end of the pattern to help the bottom of the bag taper.
+A fixed, unpaintable position where a stitch is skipped to taper the bottom of the bag.
