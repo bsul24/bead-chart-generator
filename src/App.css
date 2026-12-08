@@ -3,9 +3,14 @@
 }
 
 .import-workspace h1,
+.draft-storage-warning,
 .import-layout {
   max-width: 72rem;
   margin-inline: auto;
+}
+
+.draft-storage-warning {
+  margin-bottom: 1.25rem;
 }
 
 .import-workspace h1 {

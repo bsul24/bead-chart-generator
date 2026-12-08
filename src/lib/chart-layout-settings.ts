@@ -52,3 +52,7 @@ export const chartLayoutFields = [
   { key: "rowGap", label: "Crochet Row gap", min: 4, max: 96 },
   { key: "margin", label: "Outer margin", min: 3, max: 299 },
 ] as const satisfies readonly { key: keyof ChartLayoutSettings; label: string; min: number; max: number }[];
+
+export function isChartLayoutFieldValue(value: unknown, { min, max }: { min: number; max: number }): boolean {
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
+}

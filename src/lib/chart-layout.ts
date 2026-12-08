@@ -5,6 +5,7 @@ import {
   chartLayoutFields,
   defaultChartLayoutSettings,
   getGroupsPerLine,
+  isChartLayoutFieldValue,
   type ChartLayoutSettings,
 } from "./chart-layout-settings";
 import { getLabelAdvance, getRequiredLabelSpace, getRowLabelWidth } from "./chart-typography";
@@ -49,9 +50,9 @@ export function getChartLayoutError(
   settings: ChartLayoutSettings,
   { widestLabel, labelGutter }: PatternLabelConstraints,
 ): ChartLayoutError | undefined {
-  for (const { key, label, min, max } of chartLayoutFields) {
-    const value = settings[key];
-    if (!Number.isInteger(value) || value < min || value > max) {
+  for (const field of chartLayoutFields) {
+    const { key, label, min, max } = field;
+    if (!isChartLayoutFieldValue(settings[key], field)) {
       return { fields: [key], message: `${label} must be a whole number from ${min} to ${max}.` };
     }
   }

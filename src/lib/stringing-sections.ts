@@ -9,7 +9,7 @@ export type StringingSection = {
   readonly rows: readonly CrochetRow[];
 };
 
-type SectionSettings = {
+export type SectionSettings = {
   rowsPerSection: number;
   mergeFinalPartialSection: boolean;
 };
