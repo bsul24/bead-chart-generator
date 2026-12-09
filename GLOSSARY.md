@@ -58,6 +58,12 @@ A batch of consecutive **Crochet Rows** that the customer pre-strings together b
 **Stringing Chart**
 The ordered, labeled **Bead Groups** for a **Stringing Section**.
 
+**Stringing Quantity**
+The exact number of beads of a **Bead Letter** called for by a **Pattern**’s stringing instructions.
+
+**Stringer**
+An interactive view of ordered **Bead Groups** where the person stringing beads can mark their progress.
+
 **Bead Group Label**
 The single-line text shown for a **Bead Group** in a **Stringing Chart**. It shows the count in parentheses followed by the **Bead Letter**, as in `(12)C`, or `IB` for an **Indicator Bead Group**.
 

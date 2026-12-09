@@ -1,8 +1,8 @@
 # Native authoring discovery
 
-The pilot succeeds when Karli creates a representative Pattern, saves and reopens it, makes a meaningful revision, and uses its exported Stringing Charts and Visual Preview in a real Canva Worksheet. The representative Pattern and revision determine which editing operations the pilot needs. Karli needs to keep multiple Patterns and recover editable copies independently of Bead-n-String. Production import, re-import, and chart export remain available during development. The Cat Moon transfer trial informs subscription cancellation and can run on its own schedule without gating the native pilot. Cancellation also depends on covering recurring workflows the pilot may miss.
+The pilot succeeds when Karli creates a representative Pattern, saves and reopens it, repositions a motif, and uses its regenerated Stringing Charts and Visual Preview in a real Canva Worksheet. She can choose the motif when she starts. Production import, re-import, and chart export remain available during development.
 
-Designer acceptance of native authoring remains pending.
+Pilot scope discovery is complete. Exact pilot geometry and the Canva handoff still need verification. Designer acceptance follows the end-to-end pilot.
 
 The questionnaire answers, Designer Guide and interface screenshots, and controlled experiment exports are kept locally in `docs/examples/native-authoring-research/`. The [first-version requirements](first-version.md) describe the production workflow.
 
@@ -20,6 +20,22 @@ The questionnaire answers, Designer Guide and interface screenshots, and control
 - She regularly uses individual painting, fill, and undo. Her top desired additions are copying and pasting selected motif beads, moving selected motif beads, and using center or corner guides. She reported wanting moves to fail when they hit other design elements, an edge, or a locked position. Seam viewing, bead quantities, and estimated finished dimensions are recurring needs.
 - She often duplicates Patterns and wants dimensions, colors, and both artwork settings copied. Her usual computer is sufficient. She expects to keep roughly 10 of 23 existing designs editable and named her Cat Moon draft for a transfer trial.
 - The Canva Visual Preview should include Bead Letters and row and column numbers. She wants control over bead proportions, spacing, outlines, labels, and stagger, with preferred formatting carried forward.
+- Karli uses bead quantities by color to decide how many beads to buy. She also uses estimated finished dimensions to size future designs and may omit them from her Worksheets.
+- Karli used to mark off Bead Groups on exported PDFs on her iPad. She now finds the interactive Stringer substantially easier. Bead-n-String loses her progress when she reopens it and grays out completed groups. She wants progress to survive reopening and a separate completion cue that keeps the bead color visible.
+
+## Agreed pilot scope
+
+- Start a blank Pattern with Karli’s recurring setup of 95 stitches around, 38 Design Rows, 8/0 beads, and a four-row tapered bottom. The two private 38-row instruction exports agree on 3,563 beads in Stringing Order and 89, 83, 78, and 71 beads in Rows 35–38. The private Turtle draft settings show the same setup. Trace and verify the exact Skipped Stitch positions and First-Row Marker against the private references before Karli starts painting. Use explicit saved geometry so future creation configurations can use the same representation. [Saved geometry decision](adr/0003-preserve-explicit-native-pattern-geometry.md)
+- Support precise individual painting, whole-design and connected-area fill, a center guide, Seam Offset, and selection and movement of motif beads. The representative revision moves a motif after reopening the Pattern and restores the chosen background where the motif was. Reject moves that hit other design elements, the edge, or Skipped Stitches. Session undo and redo are required. Same-Pattern duplication is optional if it can share selection and placement without materially expanding the pilot.
+- Keep multiple named Patterns in a local library and offer an editable backup with a versioned format. Verify reopening after a browser restart and recovering from backup when the browser copy is unavailable. Accounts and cloud synchronization are outside the pilot.
+- Show exact Stringing Quantities by Bead Letter. Karli can apply her own purchasing allowance. A separate purchasing estimate can follow if she identifies a specific calculation to automate.
+- Derive native Indicator Bead cues from their structural positions. Use `IB` where it identifies the group unambiguously. Preserve Bead Letters and add a distinct cue where needed, including when Indicator Beads use different colors.
+- Validate a full-size Visual Preview early in the actual Canva Worksheet, including the legibility of Bead Letters and row and column numbers at the intended size. Use a tapered Stringing Section to check the decrease cues. Reuse the validated Stringing Chart export pipeline and verify the native instructions and artwork in the final Worksheet.
+
+## Subscription replacement roadmap
+
+- Scope an interactive Stringer as separate near-term work. It should let Karli mark individual Bead Groups complete, resume saved progress after reopening, and distinguish completed groups with a cue that leaves bead color visible. Both imported and native Patterns can supply ordered Bead Groups. The Stringer spec should address progress when instructions change so a completion cue cannot be carried over to a different group by accident.
+- Keep estimated finished dimensions as a lower-priority design aid. The Cat Moon editable transfer trial can proceed independently. Both inform subscription replacement alongside the native authoring pilot and the interactive Stringer.
 
 ## Working hypotheses and open decisions
 
@@ -28,7 +44,7 @@ The questionnaire answers, Designer Guide and interface screenshots, and control
 - Bead-n-String links the paint color of the observed bottom boundary. Its purpose is unknown. Before treating linked coloring as a native design rule, ask whether Karli uses it for a crochet step or to save editing time.
 - Native artwork comes from one saved design with complete coloring for final export. An unfinished design can be saved and previewed. See the [structure, color, and view decision](adr/0001-separate-crochet-structure-from-color-and-view.md) and the [native artwork decision](adr/0002-derive-native-artwork-from-one-complete-design.md). The pilot uses [explicit saved geometry](adr/0003-preserve-explicit-native-pattern-geometry.md).
 - Imported instructions can support Stringing Charts without establishing a complete editable layout. Unassigned positions are omitted, and exact Skipped Stitch positions need verification. Use Cat Moon to test one editable transfer.
-- The source library contains paired Stringer entries labeled “Pattern” and “For Generator.” Whether Karli needs distinct repeatable outputs or uses the pair as a workaround is open. The Shopping List discrepancy matters if Karli uses those totals to buy beads or document materials.
+- The source library contains paired Stringer entries labeled “Pattern” and “For Generator.” Whether Karli needs distinct repeatable outputs or uses the pair as a workaround remains open for subscription replacement.
 
 ## Asymmetric tapered fixture results
 
@@ -51,8 +67,6 @@ The exploratory geometry phase is complete. The project maintainer performed the
 The accepted representation preserves stable Design Row and slot identities, explicit Skipped Stitches, and color assignments by position. It preserves the marker's bead identity separately from its display and treats Seam Offset as view state. [Saved Pattern geometry decision](adr/0003-preserve-explicit-native-pattern-geometry.md)
 
 The tapered fixtures leave the generalized anchor and widening rules open. The extra bottom-right red glyph appears in both tapered editors and in Test C's exported Visual Preview. Its relationship to the crochet structure and Shopping List is unresolved. The prototype used the red boundary as fixture paint. Karli has yet to establish whether linked bottom coloring matters to the pilot.
-
-Cat Moon migration, purchasing quantities, the scope of the upcoming Pattern revision, and the purpose of the paired Stringer entries remain separate discovery questions.
 
 ## Asymmetric tapered fixture procedure
 
