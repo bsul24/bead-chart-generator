@@ -1,0 +1,637 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Native authoring geometry prototype</title>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0 auto; max-width: 1800px; padding: 1.5rem clamp(1rem, 4vw, 3rem); color: #17252c; background: #f4f7f7; font: 1rem/1.5 system-ui, sans-serif; }
+  h1, h2, p { margin: 0 0 .75rem; }
+  h1 { font-size: clamp(1.65rem, 3vw, 2.4rem); }
+  h2 { font-size: 1.2rem; }
+  section { background: white; border: 1px solid #d4dfe2; border-radius: .5rem; margin: 1rem 0; padding: 1rem; }
+  a { color: #085c68; }
+  button, select, input { font: inherit; }
+  button, select { background: #fff; color: inherit; border: 1px solid #97b1b7; padding: .35rem .65rem; border-radius: .3rem; }
+  button { cursor: pointer; }
+  button:hover, button[aria-pressed="true"] { background: #d5eeef; }
+  button:disabled { cursor: default; opacity: .55; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-bottom: .75rem; }
+  label { display: inline-flex; align-items: center; gap: .4rem; }
+  figure { margin: .75rem 0; }
+  figcaption, summary { font-weight: 600; }
+  .frame { overflow: auto; background: #fff; border: 1px solid #d4dfe2; }
+  canvas { display: block; }
+  #pattern { cursor: crosshair; }
+  .status { color: #085c68; }
+  .scroll { overflow: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: .35rem .6rem; border-bottom: 1px solid #d4dfe2; vertical-align: top; }
+  code { overflow-wrap: anywhere; white-space: normal; }
+  .marker { background: #fff1a7; padding-inline: .2rem; font-weight: 700; }
+  .muted { color: #455a62; font-size: .92rem; }
+</style>
+
+<header>
+  <h1>Native authoring geometry prototype</h1>
+  <p>What must a saved Pattern preserve to reproduce both the editable layout and the Stringing Order? Use the reference fixtures to compare explicit Skipped Stitches with a compact taper recipe, shift the Seam Offset, and reopen a scratch snapshot.</p>
+  <a href="native-authoring-geometry.md">Experiment notes</a>
+</header>
+
+<section aria-label="Walkthroughs">
+  <div class="controls" id="walkthroughs" role="group" aria-label="Choose a walkthrough">
+    <button type="button" data-walkthrough="spiral" aria-pressed="false">Spiral and marker</button>
+    <button type="button" data-walkthrough="seam" aria-pressed="false">Corners and seam</button>
+    <button type="button" data-walkthrough="snapshot" aria-pressed="false">Geometry on reopen</button>
+    <button type="button" data-walkthrough="spacing" aria-pressed="false">Test taper spacing</button>
+  </div>
+  <p id="walkthrough-note" hidden></p>
+  <div class="controls" id="walkthrough-steps" hidden></div>
+</section>
+
+<section aria-label="Fixture and view">
+  <div class="controls" id="fixtures">
+    <button type="button" data-fixture="A">Test A · Spiral Compensation</button>
+    <button type="button" data-fixture="B">Test B · Tapered bottom</button>
+    <button type="button" data-fixture="C">Test C · Even-width taper</button>
+    <button type="button" id="reset">Reset fixture</button>
+  </div>
+  <p id="dimensions"></p>
+  <div class="controls">
+    <label>Seam Offset <input id="offset" type="range" min="0" value="0"><output id="offset-value"></output></label>
+    <button type="button" id="reference-shift">Shift to reference seam</button>
+    <label><input type="checkbox" id="marker" checked> First-Row Marker</label>
+    <label>Detail <select id="detail">
+      <option value="full">Full layout</option>
+      <option value="first">Row 1 ends</option>
+      <option value="left">Left taper corner</option>
+      <option value="right">Right taper corner</option>
+    </select></label>
+  </div>
+  <div class="controls">
+    <label>Paint <select id="paint"></select></label>
+    <label>Position <input type="text" size="7" id="position" value="1:2" aria-label="Design Row and slot, such as 1:2"></label>
+    <button type="button" id="apply">Apply paint</button>
+    <button type="button" id="try-gap">Try painting a Row 9 gap</button>
+  </div>
+  <p class="muted">Click a bead or gap to apply the selected paint. The position field uses Design Row and slot, for example <code>1:2</code>.</p>
+  <p id="selection" class="status" role="status"></p>
+  <figure>
+    <figcaption id="pattern-caption">Prototype layout</figcaption>
+    <div class="frame"><canvas id="pattern" aria-label="Staggered layout of the current Pattern"></canvas></div>
+    <p id="tail-note" class="muted">The dashed red glyph at the right is visible in the tapered reference editors. Its relationship to the last Crochet Row is unresolved. It has no editable slot in this model.</p>
+  </figure>
+  <figure>
+    <figcaption>Reference screenshot</figcaption>
+    <div class="frame" id="reference-frame"><canvas id="reference" aria-label="Matching crop from the private reference screenshot"></canvas></div>
+    <p id="reference-note" class="muted"></p>
+    <div class="controls" id="closeups">
+      <a id="left-reference">Left reference close-up</a>
+      <a id="right-reference">Right reference close-up</a>
+    </div>
+  </figure>
+</section>
+
+<section>
+  <h2>Compare saved geometry</h2>
+  <div class="controls">
+    <label>Geometry <select id="geometry">
+      <option value="explicit">Explicit Skipped Stitch slots</option>
+      <option value="recipe">Taper recipe with traced anchors</option>
+      <option value="shifted">Same taper with right anchors moved left one slot</option>
+      <option value="ceiling">Corner separation of ceil(width / 2)</option>
+      <option value="floor-plus-one">Corner separation of floor(width / 2) + 1</option>
+    </select></label>
+    <button type="button" id="save">Save scratch snapshot</button>
+    <button type="button" id="reopen">Reopen snapshot</button>
+  </div>
+  <p id="comparison"></p>
+  <p id="anchor-summary" class="muted"></p>
+  <p class="muted">Switching geometry maps the current paint by Stringing Order for comparison. A snapshot preserves paint by row and slot in the selected geometry. Reopening resets the Seam Offset.</p>
+  <p id="snapshot" class="status" role="status"></p>
+  <details>
+    <summary>Scratch snapshot contents</summary>
+    <pre id="saved-data"></pre>
+  </details>
+</section>
+
+<section>
+  <h2>Stringing Order</h2>
+  <p id="summary"></p>
+  <p class="muted">The table compares expanded colors with the PDF for each Crochet Row. Open a row to inspect the exact sequence. The marked Bead Group is highlighted.</p>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Row</th><th>Slots</th><th>Locked</th><th>Assigned / paintable</th><th>PDF colors</th><th>Bead Groups and sequence</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+</section>
+
+<!-- Disposable experiment. Production code has no dependency on this file. -->
+<script>
+"use strict";
+
+// Canonical geometry and Stringing Order. All coordinates here use one-based rows and slots.
+const Geometry = (() => {
+  const slots = (width, row) => width + Number((row - 1) % 3 === 0);
+  const id = (row, slot) => row + ":" + slot;
+
+  function gapsFromRecipe(row, height, depth, anchors) {
+    const step = row - (height - depth);
+    if (step <= 0) return [];
+    return anchors.flatMap(anchor =>
+      Array.from({ length: step }, (_, offset) => anchor - Math.max(0, step - 2) + offset));
+  }
+
+  function recipeAnchors(width, geometry) {
+    if (!geometry.leftAnchors) return geometry.anchors ?? [];
+    const separation = geometry.rule === "ceiling" ? Math.ceil(width / 2) : Math.floor(width / 2) + 1;
+    return [...geometry.leftAnchors, ...geometry.leftAnchors.map(slot => slot + separation)];
+  }
+
+  function layout(settings, geometry) {
+    const { width, height, depth } = settings;
+    const anchors = recipeAnchors(width, geometry);
+    return Array.from({ length: height }, (_, index) => {
+      const row = index + 1;
+      const skips = new Set(geometry.skips?.[row] ?? gapsFromRecipe(row, height, depth, anchors));
+      return Array.from({ length: slots(width, row) }, (_, index) => {
+        const slot = index + 1;
+        const role = skips.has(slot) ? "Skipped Stitch"
+          : skips.has(slot - 1) || skips.has(slot + 1) ? "Indicator Bead" : "Bead Position";
+        return { row, slot, id: id(row, slot), role };
+      });
+    });
+  }
+
+  function stringing(layout, paint, marker, showMarker) {
+    return layout.map(row => {
+      const beads = row.filter(p => p.role !== "Skipped Stitch");
+      const entries = beads.map(p => ({ id: p.id, color: paint[p.id] ?? null }));
+      const sequence = entries.map(p => p.color ?? "·").join("");
+      const groups = [];
+      const filled = entries.filter(p => p.color !== null);
+      for (const entry of filled) {
+        const marked = showMarker && entry.id === marker;
+        const previous = groups.at(-1);
+        if (previous && !previous.marked && !marked && previous.color === entry.color) previous.count++;
+        else groups.push({ color: entry.color, marked, count: 1 });
+      }
+      const markerIndex = entries.findIndex(p => p.id === marker) + 1;
+      return { sequence, groups, markerIndex, assigned: filled.length, beads: beads.length };
+    });
+  }
+
+  function carryPaint(source, target, paint) {
+    const next = {};
+    source.forEach((row, index) => {
+      const positions = row.filter(p => p.role !== "Skipped Stitch");
+      target[index].filter(p => p.role !== "Skipped Stitch").forEach((p, ordinal) => {
+        const color = paint[positions[ordinal]?.id];
+        if (color) next[p.id] = color;
+      });
+    });
+    return next;
+  }
+
+  function edit(paint, position, color) {
+    if (position.role === "Skipped Stitch") return paint;
+    const next = { ...paint };
+    if (color) next[position.id] = color;
+    else delete next[position.id];
+    return next;
+  }
+
+  function project(position, width, offset) {
+    const wrapped = position.slot <= offset;
+    const row = position.row - 1;
+    const col = position.slot - 1 - offset + (wrapped ? width : 0);
+    const stagger = 4.8 * (row % 3) - 2.1 * Math.floor(row / 3);
+    return {
+      x: 25 + 16.55 * col + stagger + (wrapped ? 4.8 : 0),
+      y: 25 + 19.67 * (row + Number(wrapped)),
+    };
+  }
+
+  return { layout, stringing, carryPaint, edit, project };
+})();
+
+// Slot and color observations transcribed from editor screenshots. PDF expectations
+// below are independent of the screenshot traces.
+const taperB = {
+  9: [35, 40, 45, 83, 88, 93],
+  10: [35, 36, 40, 41, 45, 46, 83, 84, 88, 89, 93, 94],
+  11: [34, 35, 36, 39, 40, 41, 44, 45, 46, 82, 83, 84, 87, 88, 89, 92, 93, 94],
+  12: [33, 34, 35, 36, 38, 39, 40, 41, 43, 44, 45, 46, 81, 82, 83, 84, 86, 87, 88, 89, 91, 92, 93, 94],
+};
+const taperC = {
+  9: [36, 41, 46, 84, 89, 94],
+  10: [36, 37, 41, 42, 46, 47, 84, 85, 89, 90, 94, 95],
+  11: [35, 36, 37, 40, 41, 42, 45, 46, 47, 83, 84, 85, 88, 89, 90, 93, 94, 95],
+  12: [34, 35, 36, 37, 39, 40, 41, 42, 44, 45, 46, 47, 82, 83, 84, 85, 87, 88, 89, 90, 92, 93, 94, 95],
+};
+const redSlotsC = {
+  9: [35, 37, 40, 42, 45, 47, 83, 85, 88, 90, 93, 95],
+  10: [35, 38, 40, 43, 45, 48, 83, 86, 88, 91, 93, 96],
+  11: [34, 38, 39, 43, 44, 48, 82, 86, 87, 91, 92, 96],
+};
+const expand = line => Array.from(line.matchAll(/(\d+)([A-E])/g), ([, count, letter]) => letter.repeat(Number(count))).join("");
+const fixtures = {
+  A: {
+    name: "Test A", width: 31, height: 12, depth: 0, marker: "1:2", markerColor: "B",
+    skips: {}, image: "Screenshot 2026-12-08 003318.png", crop: [313, 118, 553, 282],
+    pdf: ["1D 1B 11B 1E 17B 1A", "1D 12B 1E 16B 1A", "1D 11B 1E 17B 1A",
+      "1D 12B 1E 17B 1A", "1D 12B 1E 16B 1A", "1D 11B 1E 17B 1A",
+      "32B", "31B", "31B", "32B", "31B", "15B 1C 15B"],
+  },
+  B: {
+    name: "Test B", width: 95, height: 12, depth: 4, marker: "1:2", markerColor: "E",
+    skips: taperB, closeups: ["TestB/left-corner-closeup.png", "TestB/right-corner-closeup.png"],
+    image: "TestB/Screenshot 2026-12-08 032640.png", crop: [308, 122, 1622, 282],
+    shiftedImage: "TestB/Screenshot 2026-12-08 033228.png", shiftedCrop: [311, 126, 1622, 282], shift: 40,
+    pdf: ["1D 1E 1A 92B 1C", "95B", "95B", "96B", "95B", "95B", "96B", "95B",
+      "32B 1E 2D 1A 1B 2D 2B 2D 34B 1E 2D 1A 1B 2D 2B 2D 1B",
+      "33B 2D 1B 2D 1B 2D 34B 2D 1B 2D 1B 2D 1B", "32B 6D 33B 6D", "71D"],
+  },
+  C: {
+    name: "Test C", width: 96, height: 12, depth: 4, marker: "1:2", markerColor: "A",
+    skips: taperC, closeups: ["TestC/Screenshot 2026-12-08 141301.png", "TestC/Screenshot 2026-12-08 141311.png"],
+    image: "TestC/Screenshot 2026-12-08 141221.png", crop: [300, 124, 1639, 282],
+    palette: { A: ["Blue", "#48b6d7"], B: ["Red", "#d33939"] },
+    pdf: ["1A 1A 95A", "96A", "96A", "97A", "96A", "96A", "97A", "96A",
+      "34A 2B 2A 2B 2A 2B 35A 2B 2A 2B 2A 2B 1A",
+      "34A 2B 1A 2B 1A 2B 34A 2B 1A 2B 1A 2B 1A", "33A 6B 33A 6B", "72B"],
+  },
+};
+const defaultPalette = {
+  A: ["Green", "#2ac82a"], B: ["Blue", "#4cbfe8"], C: ["Purple", "#902edc"],
+  D: ["Red", "#d33939"], E: ["Yellow", "#ebd52d"],
+};
+
+function fixturePaint(fixture, layout) {
+  const paint = {};
+  for (const row of layout) {
+    for (const p of row) {
+      if (p.role === "Skipped Stitch") continue;
+      if (fixture === fixtures.C) {
+        paint[p.id] = p.row === 12 || redSlotsC[p.row]?.includes(p.slot) ? "B" : "A";
+      } else {
+        paint[p.id] = "B";
+      }
+    }
+  }
+  if (fixture === fixtures.A) {
+    layout.slice(0, 6).forEach((row, index) => {
+      paint[row[0].id] = "D";
+      paint[row[index % 3 === 2 ? 12 : 13].id] = "E";
+      paint[row.at(-1).id] = "A";
+    });
+    paint["12:16"] = "C";
+  } else if (fixture === fixtures.B) {
+    Object.assign(paint, { "1:1": "D", "1:2": "E", "1:3": "A", "1:96": "C",
+      "9:33": "E", "9:37": "A", "9:81": "E", "9:85": "A" });
+    // The red boundary is fixture paint. It does not link future edits.
+    for (const row of layout.slice(8)) {
+      for (const p of row) {
+        if (p.role === "Indicator Bead" || (p.row === 12 && p.role !== "Skipped Stitch")) paint[p.id] = "D";
+      }
+    }
+  }
+  return paint;
+}
+
+const $ = id => document.getElementById(id);
+const privateRoot = "../examples/native-authoring-research/geometry/";
+const referenceImages = new Map();
+const pattern = $("pattern");
+let fixtureKey, fixture, settings, modes, paint, palette, offset, showMarker, snapshot, message;
+let mode = "explicit";
+let viewports = [];
+
+function reset(key) {
+  document.querySelectorAll("[data-walkthrough]").forEach(button => button.setAttribute("aria-pressed", "false"));
+  $("walkthrough-note").hidden = $("walkthrough-steps").hidden = true;
+  fixtureKey = key;
+  fixture = fixtures[key];
+  palette = fixture.palette ?? defaultPalette;
+  $("paint").replaceChildren(...Object.entries(palette).map(([letter, [color]]) => new Option(color, letter)),
+    new Option("Clear assignment", ""));
+  $("paint").value = key === "C" ? "B" : "C";
+  const { width, height, depth, marker } = fixture;
+  settings = { width, height, depth, marker };
+  const anchors = fixture.skips[height - depth + 1] ?? [];
+  const leftAnchors = anchors.slice(0, 3);
+  modes = {
+    explicit: { skips: fixture.skips },
+    recipe: { anchors },
+    shifted: { anchors: [...leftAnchors, ...anchors.slice(3).map(slot => slot - 1)] },
+    ceiling: { leftAnchors, rule: "ceiling" },
+    "floor-plus-one": { leftAnchors, rule: "floor-plus-one" },
+  };
+  mode = "explicit";
+  paint = fixturePaint(fixture, Geometry.layout(settings, modes.explicit));
+  offset = 0;
+  showMarker = true;
+  snapshot = null;
+  message = "";
+  $("position").value = "1:2";
+  $("detail").value = "full";
+  render();
+}
+
+function regions() {
+  const width = fixture.crop[2];
+  if ($("detail").value === "first") return [[0, 0, 170, 72], [width - 170, 0, 170, 72]];
+  if ($("detail").value === "left") return [[510, 147, 318, 135]];
+  if ($("detail").value === "right") return [[width - 317, 147, 317, 135]];
+  return [[0, 0, width, fixture.crop[3]]];
+}
+
+function canvasView(canvas) {
+  const cuts = regions();
+  canvas.width = cuts.reduce((sum, cut) => sum + cut[2], 0) + (cuts.length - 1) * 16;
+  canvas.height = cuts[0][3];
+  const context = canvas.getContext("2d");
+  let left = 0;
+  const views = cuts.map(([x, y, w, h]) => {
+    const view = { x, y, w, h, left };
+    left += w + 16;
+    return view;
+  });
+  return { context, views };
+}
+
+function bead(context, x, y, fill, line, weight = 1, dashed = false) {
+  context.save();
+  context.translate(x, y);
+  context.rotate(.59);
+  if (dashed) context.setLineDash([3, 2]);
+  context.fillStyle = fill;
+  context.strokeStyle = line;
+  context.lineWidth = weight;
+  context.fillRect(-6.3, -10.5, 12.6, 21);
+  context.strokeRect(-6.3, -10.5, 12.6, 21);
+  context.restore();
+}
+
+function drawPattern(layout) {
+  const { context, views } = canvasView(pattern);
+  viewports = views;
+  for (const view of views) {
+    context.save();
+    context.beginPath();
+    context.rect(view.left, 0, view.w, view.h);
+    context.clip();
+    for (const p of layout.flat()) {
+      const { x, y } = Geometry.project(p, settings.width, offset);
+      const fill = palette[paint[p.id]]?.[1] ?? "#fff";
+      const marked = showMarker && p.id === settings.marker;
+      const locked = p.role === "Skipped Stitch";
+      bead(context, x - view.x + view.left, y - view.y, fill,
+        marked ? "#8e6400" : locked ? "#d6dde3" : "#17252c", marked ? 2.5 : 1);
+    }
+    if (fixture.depth) {
+      const { x, y } = Geometry.project({ row: settings.height + 1, slot: settings.width + 1 }, settings.width, offset);
+      bead(context, x - view.x + view.left, y - view.y, defaultPalette.D[1], "#712222", 1.2, true);
+    }
+    context.restore();
+  }
+}
+
+function drawReference() {
+  const pairedShift = fixture.shift === offset;
+  const file = pairedShift ? fixture.shiftedImage : fixture.image;
+  const path = privateRoot + file;
+  const crop = pairedShift ? fixture.shiftedCrop : fixture.crop;
+  if (!referenceImages.has(path)) {
+    const img = new Image();
+    referenceImages.set(path, img);
+    img.addEventListener("load", drawReference);
+    img.addEventListener("error", drawReference);
+    img.src = path;
+  }
+  const img = referenceImages.get(path);
+  const { context, views } = canvasView($("reference"));
+  const available = img.naturalWidth > 0;
+  $("reference-frame").hidden = !available;
+  $("reference-note").textContent = available
+    ? (pairedShift ? "Shifted Test B reference."
+      : offset ? "Default screenshot. This Seam Offset has no paired screenshot." : "Default Seam Offset.")
+    : "The private screenshot is available when this file is opened in the checkout with the reference folder present.";
+  if (!available) return;
+  for (const { x, y, w, h, left } of views) context.drawImage(img, crop[0] + x, crop[1] + y, w, h, left, 0, w, h);
+}
+
+function render() {
+  const layout = Geometry.layout(settings, modes[mode]);
+  const referenceLayout = Geometry.layout(settings, modes.explicit);
+  const rows = Geometry.stringing(layout, paint, settings.marker, showMarker);
+  const differences = layout.flat().filter(p => p.role === "Skipped Stitch" &&
+    referenceLayout[p.row - 1][p.slot - 1].role !== "Skipped Stitch");
+  const mismatches = rows.filter((row, index) => row.sequence !== expand(fixture.pdf[index])).length;
+  const total = rows.reduce((sum, row) => sum + row.beads, 0);
+  const assigned = rows.reduce((sum, row) => sum + row.assigned, 0);
+  const first = rows[0];
+  const markerColor = first.sequence[first.markerIndex - 1];
+  const markerMatches = first.markerIndex === 2 && markerColor === fixture.markerColor;
+
+  document.querySelectorAll("[data-fixture]").forEach(button =>
+    button.setAttribute("aria-pressed", String(fixtures[button.dataset.fixture] === fixture)));
+  $("dimensions").textContent = fixture.width + " stitches around · " + fixture.height +
+    " Design Rows · bottom depth " + fixture.depth + " · 8/0 beads";
+  $("offset").max = fixture.width - 1;
+  $("offset").value = offset;
+  $("offset-value").textContent = offset;
+  $("marker").checked = showMarker;
+  $("geometry").value = mode;
+  for (const option of $("geometry").options) {
+    option.disabled = !fixture.depth && ["shifted", "ceiling", "floor-plus-one"].includes(option.value);
+  }
+  $("detail").options[2].disabled = $("detail").options[3].disabled = !fixture.depth;
+  $("reference-shift").hidden = !fixture.shift;
+  $("try-gap").hidden = !fixture.depth;
+  $("tail-note").hidden = !fixture.depth;
+  $("closeups").hidden = !fixture.closeups;
+  if (fixture.closeups) {
+    $("left-reference").href = privateRoot + fixture.closeups[0];
+    $("right-reference").href = privateRoot + fixture.closeups[1];
+  }
+  $("anchor-summary").hidden = !fixture.depth;
+  if (fixture.depth) {
+    const firstTaperRow = settings.height - settings.depth + 1;
+    const starts = layout[firstTaperRow - 1].filter(p => p.role === "Skipped Stitch").map(p => p.slot);
+    $("anchor-summary").textContent = "Row " + firstTaperRow + " gap starts · Left " + starts.slice(0, 3).join(", ") +
+      " · Right " + starts.slice(3).join(", ") + " · " + (starts[3] - starts[0]) + " slots apart. The spacing rules use the traced left anchors.";
+  }
+  $("selection").textContent = message || "Choose a bead position to inspect or paint.";
+  $("comparison").textContent = differences.length
+    ? differences.length + " gaps moved from their traced slots. First displaced gap is now at Row " +
+      differences[0].row + ", Slot " + differences[0].slot + "."
+    : "Skipped Stitch positions match the screenshot trace.";
+  $("summary").textContent = assigned + " / " + total + " assigned · " +
+    (assigned === total ? "Complete for native artwork." : "Unassigned positions block final native artwork.") +
+    " " + (rows.length - mismatches) + " / " + rows.length + " rows match the reference PDF colors. " +
+    "First-Row Marker: bead " + first.markerIndex + " (" + (palette[markerColor]?.[0].toLowerCase() ?? "unassigned") +
+    "), " + (showMarker ? "shown" : "hidden") + " · " + (markerMatches ? "matches PDF." : "differs from PDF.");
+  $("reopen").disabled = !snapshot;
+  $("snapshot").textContent = snapshot
+    ? "Scratch snapshot holds " + Object.keys(snapshot.paint).length + " paint assignments. " +
+      (snapshot.geometry.skips ? "It stores the traced gaps by row and slot."
+      : snapshot.geometry.rule ? "It stores the left anchors and selected spacing rule." : "It stores the selected taper anchors.")
+    : "No snapshot in this session.";
+  $("saved-data").textContent = snapshot ? JSON.stringify(snapshot, null, 2) : "";
+  $("rows").innerHTML = rows.map((row, index) => {
+    const groups = row.groups.map(group => group.marked
+      ? '<span class="marker" title="First-Row Marker">' + group.count + group.color + '</span>'
+      : group.count + group.color).join(" ");
+    const expected = expand(fixture.pdf[index]);
+    return '<tr><th scope="row">' + (index + 1) + '</th><td>' + layout[index].length +
+      '</td><td>' + (layout[index].length - row.beads) + '</td><td>' + row.assigned + ' / ' + row.beads +
+      '</td><td>' + (row.sequence === expected ? "Match" : "Differs") +
+      '</td><td><details><summary>' + (groups || "No assigned beads") +
+      '</summary><div>Pattern <code>' + row.sequence + '</code></div><div>Reference <code>' + expected +
+      '</code></div></details></td></tr>';
+  }).join("");
+  drawPattern(layout);
+  drawReference();
+}
+
+function apply(selected) {
+  if (!selected) {
+    message = "Choose a position inside a Design Row.";
+  } else {
+    $("position").value = selected.id;
+    const color = $("paint").value;
+    paint = Geometry.edit(paint, selected, color);
+    message = "Row " + selected.row + ", Slot " + selected.slot + " · " + selected.role + " · " +
+      (selected.role === "Skipped Stitch" ? "locked" : palette[paint[selected.id]]?.[0] ?? "unassigned");
+  }
+  render();
+}
+
+document.querySelectorAll("[data-fixture]").forEach(button =>
+  button.addEventListener("click", () => reset(button.dataset.fixture)));
+$("reset").addEventListener("click", () => reset(fixtureKey));
+$("offset").addEventListener("input", event => { offset = Number(event.target.value); render(); });
+$("reference-shift").addEventListener("click", () => { offset = fixture.shift; render(); });
+$("marker").addEventListener("change", event => { showMarker = event.target.checked; render(); });
+$("detail").addEventListener("change", render);
+$("geometry").addEventListener("change", event => {
+  const nextMode = event.target.value;
+  const source = Geometry.layout(settings, modes[mode]);
+  const target = Geometry.layout(settings, modes[nextMode]);
+  paint = Geometry.carryPaint(source, target, paint);
+  mode = nextMode;
+  message = "";
+  render();
+});
+$("apply").addEventListener("click", () =>
+  apply(Geometry.layout(settings, modes[mode]).flat().find(p => p.id === $("position").value.trim())));
+$("try-gap").addEventListener("click", () => {
+  const gap = Geometry.layout(settings, modes[mode])[8].find(p => p.role === "Skipped Stitch");
+  apply(gap);
+});
+pattern.addEventListener("click", event => {
+  const rect = pattern.getBoundingClientRect();
+  const localX = event.clientX - rect.left;
+  const localY = event.clientY - rect.top;
+  const view = viewports.find(v => localX >= v.left && localX < v.left + v.w);
+  if (!view) return;
+  const x = localX - view.left + view.x;
+  const y = localY + view.y;
+  const hit = Geometry.layout(settings, modes[mode]).flat().find(p => {
+    const center = Geometry.project(p, settings.width, offset);
+    const dx = x - center.x, dy = y - center.y;
+    return Math.abs(dx * Math.cos(.59) + dy * Math.sin(.59)) <= 6.3 &&
+      Math.abs(dy * Math.cos(.59) - dx * Math.sin(.59)) <= 10.5;
+  });
+  if (hit) apply(hit);
+});
+$("save").addEventListener("click", () => {
+  snapshot = structuredClone({ settings, showMarker, mode, geometry: modes[mode], paint });
+  render();
+});
+$("reopen").addEventListener("click", () => {
+  settings = { ...snapshot.settings };
+  mode = snapshot.mode;
+  modes[mode] = structuredClone(snapshot.geometry);
+  paint = { ...snapshot.paint };
+  showMarker = snapshot.showMarker;
+  offset = 0;
+  message = "Scratch snapshot reopened at the default Seam Offset.";
+  render();
+});
+
+function choose(id, value) {
+  $(id).value = value;
+  $(id).dispatchEvent(new Event("change"));
+}
+
+const walkthroughs = {
+  spiral: {
+    fixture: "A",
+    note: "Compare the stagger and the extra positions in Rows 1, 4, 7, and 10. Hiding the marker combines its blue bead with the adjacent run.",
+    steps: [
+      ["Inspect Row 1 ends", () => choose("detail", "first")],
+      ["Hide the marker", () => { $("marker").checked = false; $("marker").dispatchEvent(new Event("change")); }],
+    ],
+  },
+  seam: {
+    fixture: "B",
+    note: "Compare each cluster with the screenshot. When the seam moves, follow the Row 1 landmarks and check the Stringing Order.",
+    steps: [
+      ["Inspect left taper", () => choose("detail", "left")],
+      ["Inspect right taper", () => choose("detail", "right")],
+      ["Shift to reference seam", () => { choose("detail", "full"); $("reference-shift").click(); }],
+    ],
+  },
+  spacing: {
+    fixture: "C",
+    note: "At width 96 the two spacing rules predict different right anchors. Compare both predictions with the same screenshot and Stringing Order.",
+    steps: [
+      ["Inspect right taper", () => choose("detail", "right")],
+      ["Try a 48-slot separation", () => choose("geometry", "ceiling")],
+      ["Try a 49-slot separation", () => choose("geometry", "floor-plus-one")],
+    ],
+  },
+  snapshot: {
+    fixture: "B",
+    note: "Save the traced geometry, then move the right anchors. The instructions still match. Reopen to recover the original gaps.",
+    steps: [
+      ["Save traced gaps", () => $("save").click()],
+      ["Move the right anchors", () => choose("geometry", "shifted")],
+      ["Try painting a gap", () => $("try-gap").click()],
+      ["Reopen traced gaps", () => $("reopen").click()],
+    ],
+  },
+};
+const walkthroughButtons = document.querySelectorAll("[data-walkthrough]");
+walkthroughButtons.forEach(button => button.addEventListener("click", () => {
+  const guide = walkthroughs[button.dataset.walkthrough];
+  reset(guide.fixture);
+  walkthroughButtons.forEach(tab => tab.setAttribute("aria-pressed", String(tab === button)));
+  $("walkthrough-note").textContent = guide.note;
+  $("walkthrough-note").hidden = false;
+  $("walkthrough-steps").hidden = false;
+  const steps = guide.steps.map(([label, action], index) => {
+    const step = document.createElement("button");
+    step.type = "button";
+    step.textContent = label;
+    step.disabled = index > 0;
+    step.addEventListener("click", () => {
+      action();
+      step.disabled = true;
+      if (steps[index + 1]) {
+        steps[index + 1].disabled = false;
+        steps[index + 1].focus();
+      }
+    });
+    return step;
+  });
+  $("walkthrough-steps").replaceChildren(...steps);
+}));
+
+reset("B");
+</script>
+</html>
