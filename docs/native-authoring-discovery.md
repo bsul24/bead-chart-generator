@@ -2,7 +2,7 @@
 
 The pilot succeeds when Karli creates a representative Pattern, saves and reopens it, repositions a motif, and uses its regenerated Stringing Charts and Visual Preview in a real Canva Worksheet. She can choose the motif when she starts. Production import, re-import, and chart export remain available during development.
 
-Pilot scope discovery is complete. Exact pilot geometry and the Canva handoff still need verification. Designer acceptance follows the end-to-end pilot.
+Pilot scope discovery and the 38-row creation geometry are complete. The Canva handoff still needs verification. Designer acceptance follows the end-to-end pilot. [Verified pilot Pattern geometry](pilot-pattern-geometry.md)
 
 The questionnaire answers, Designer Guide and interface screenshots, and controlled experiment exports are kept locally in `docs/examples/native-authoring-research/`. The [first-version requirements](first-version.md) describe the production workflow.
 
@@ -25,7 +25,7 @@ The questionnaire answers, Designer Guide and interface screenshots, and control
 
 ## Agreed pilot scope
 
-- Start a blank Pattern with Karli’s recurring setup of 95 stitches around, 38 Design Rows, 8/0 beads, and a four-row tapered bottom. The two private 38-row instruction exports agree on 3,563 beads in Stringing Order and 89, 83, 78, and 71 beads in Rows 35–38. The private Turtle draft settings show the same setup. Trace and verify the exact Skipped Stitch positions and First-Row Marker against the private references before Karli starts painting. Use explicit saved geometry so future creation configurations can use the same representation. [Saved geometry decision](adr/0003-preserve-explicit-native-pattern-geometry.md)
+- Start a blank Pattern with Karli’s recurring setup of 95 stitches around, 38 Design Rows, 8/0 beads, and a four-row tapered bottom. Use the verified Skipped Stitch positions and First-Row Marker. Preserve explicit saved geometry so future creation configurations can use the same representation. [Verified pilot Pattern geometry](pilot-pattern-geometry.md) · [Saved geometry decision](adr/0003-preserve-explicit-native-pattern-geometry.md)
 - Support precise individual painting, whole-design and connected-area fill, a center guide, Seam Offset, and selection and movement of motif beads. The representative revision moves a motif after reopening the Pattern and restores the chosen background where the motif was. Reject moves that hit other design elements, the edge, or Skipped Stitches. Session undo and redo are required. Same-Pattern duplication is optional if it can share selection and placement without materially expanding the pilot.
 - Keep multiple named Patterns in a local library and offer an editable backup with a versioned format. Verify reopening after a browser restart and recovering from backup when the browser copy is unavailable. Accounts and cloud synchronization are outside the pilot.
 - Show exact Stringing Quantities by Bead Letter. Karli can apply her own purchasing allowance. A separate purchasing estimate can follow if she identifies a specific calculation to automate.
