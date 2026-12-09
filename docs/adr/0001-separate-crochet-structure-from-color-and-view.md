@@ -4,4 +4,4 @@ For native authoring, preserve crochet structure independently of bead color ass
 
 The production import workflow classifies Indicator Bead Groups by letter and count for chart labeling. That rule is useful for rendering imported instructions. Using it to recover native geometry would make structural facts change when Karli repaints a bead. Likewise, deriving stringing order from the current editor view would let a seam adjustment change the instructions she gives a customer.
 
-This decision sets the required behavior of a native Pattern. Exact placement rules and the representation of that structure are open. [Discovery evidence](../native-authoring-discovery.md)
+This decision sets the required behavior of a native Pattern. ADR 0003 records how a saved Pattern preserves that structure. Generalized placement rules remain open. [Saved Pattern geometry](0003-preserve-explicit-native-pattern-geometry.md) · [Discovery evidence](../native-authoring-discovery.md)

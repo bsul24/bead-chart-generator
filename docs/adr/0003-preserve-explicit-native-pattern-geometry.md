@@ -1,0 +1,7 @@
+# Preserve explicit native Pattern geometry
+
+A saved native Pattern preserves its dimensions, stable Design Row and slot identities, and the exact slots occupied by Skipped Stitches. It stores color assignments by paintable position, including the ability to leave a position unassigned, and preserves the bead identified by the First-Row Marker independently of whether the marker is shown. Derive the editor layout, Visual Preview, and Stringing Charts from this canonical geometry and its color assignments. Seam Offset belongs to the editor view.
+
+A compact taper recipe reproduced the two tapered fixtures when it used their traced left anchors, a 48-slot separation, and the observed gap widening. The evidence leaves absolute anchor placement and taper behavior at other depths and Spiral Compensation phases open. The prototype also produced layouts with different locked slots and identical row totals and expanded instructions. Explicit Skipped Stitch positions preserve the editable geometry without depending on a generalized taper rule. [Geometry experiment](../prototypes/native-authoring-geometry.md#closure-assessment)
+
+This decision specifies what a Pattern must preserve when reopened. It leaves the storage format and geometry generation rules to implementation. It builds on the decisions to [separate structure from color and view](0001-separate-crochet-structure-from-color-and-view.md) and [derive native artwork from one complete design](0002-derive-native-artwork-from-one-complete-design.md).
