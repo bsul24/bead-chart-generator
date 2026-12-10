@@ -2,7 +2,7 @@
 
 The pilot succeeds when Karli creates a representative Pattern, saves and reopens it, repositions a motif, and uses its regenerated Stringing Charts and Visual Preview in a real Canva Worksheet. She can choose the motif when she starts. Production import, re-import, and chart export remain available during development.
 
-Pilot scope discovery and the 38-row creation geometry are complete. The Canva handoff still needs verification. Designer acceptance follows the end-to-end pilot. [Verified pilot Pattern geometry](pilot-pattern-geometry.md)
+Pilot scope discovery, verification of the 38-row creation geometry, and the exploratory Canva trials are complete. Designer acceptance of regenerated production artwork follows the end-to-end pilot. [Verified pilot Pattern geometry](pilot-pattern-geometry.md) · [Canva artwork experiment](prototypes/canva-artwork.md)
 
 The questionnaire answers, Designer Guide and interface screenshots, and controlled experiment exports are kept locally in `docs/examples/native-authoring-research/`. The [first-version requirements](first-version.md) describe the production workflow.
 
@@ -19,7 +19,7 @@ The questionnaire answers, Designer Guide and interface screenshots, and control
 - Karli wants the First-Row Marker to be optional. With it enabled, isolate the exact bead and highlight it. With it disabled, same-color beads can appear in a combined group such as `96A`.
 - She regularly uses individual painting, fill, and undo. Her top desired additions are copying and pasting selected motif beads, moving selected motif beads, and using center or corner guides. She reported wanting moves to fail when they hit other design elements, an edge, or a locked position. Seam viewing, bead quantities, and estimated finished dimensions are recurring needs.
 - She often duplicates Patterns and wants dimensions, colors, and both artwork settings copied. Her usual computer is sufficient. She expects to keep roughly 10 of 23 existing designs editable and named her Cat Moon draft for a transfer trial.
-- The Canva Visual Preview should include Bead Letters and row and column numbers. She wants control over bead proportions, spacing, outlines, labels, and stagger, with preferred formatting carried forward.
+- Karli uses the Visual Preview to understand the design and track Crochet Rows. She approved a dedicated landscape reference page with Bead Letters, row numbers on both sides, and optional column numbers every five positions. She prefers horizontally elongated beads and wants independently adjustable width and height, with preferred formatting carried forward.
 - Karli uses bead quantities by color to decide how many beads to buy. She also uses estimated finished dimensions to size future designs and may omit them from her Worksheets.
 - Karli used to mark off Bead Groups on exported PDFs on her iPad. She now finds the interactive Stringer substantially easier. Bead-n-String loses her progress when she reopens it and grays out completed groups. She wants progress to survive reopening and a separate completion cue that keeps the bead color visible.
 
@@ -29,8 +29,8 @@ The questionnaire answers, Designer Guide and interface screenshots, and control
 - Support precise individual painting, whole-design and connected-area fill, a center guide, Seam Offset, and selection and movement of motif beads. The representative revision moves a motif after reopening the Pattern and restores the chosen background where the motif was. Reject moves that hit other design elements, the edge, or Skipped Stitches. Session undo and redo are required. Same-Pattern duplication is optional if it can share selection and placement without materially expanding the pilot.
 - Keep multiple named Patterns in a local library and offer an editable backup with a versioned format. Verify reopening after a browser restart and recovering from backup when the browser copy is unavailable. Accounts and cloud synchronization are outside the pilot.
 - Show exact Stringing Quantities by Bead Letter. Karli can apply her own purchasing allowance. A separate purchasing estimate can follow if she identifies a specific calculation to automate.
-- Derive native Indicator Bead cues from their structural positions. Use `IB` where it identifies the group unambiguously. Preserve Bead Letters and add a distinct cue where needed, including when Indicator Beads use different colors.
-- Validate a full-size Visual Preview early in the actual Canva Worksheet, including the legibility of Bead Letters and row and column numbers at the intended size. Use a tapered Stringing Section to check the decrease cues. Reuse the validated Stringing Chart export pipeline and verify the native instructions and artwork in the final Worksheet.
+- Use one Indicator Bead swatch per pilot Pattern. Derive distinct groups from structural positions, reuse embedded count-plus-IB labels, and count shared beads once. Confirm the final-row grouping with Karli in #45. Mixed-color Indicator Bead presentation is deferred.
+- Prefer SVG for a single continuous, upright landscape Visual Preview with normalized staggering and transparent Skipped Stitches. Reuse the established Stringing Chart export pipeline. Validate the regenerated native artworks in the actual Canva Worksheet and its landscape reference template, including readability at customer size and PDF output with the export settings recorded. [Canva artwork handoff](prototypes/canva-artwork.md#handoff-to-45)
 
 ## Subscription replacement roadmap
 

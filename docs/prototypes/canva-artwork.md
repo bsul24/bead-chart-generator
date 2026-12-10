@@ -1,0 +1,49 @@
+# Canva artwork experiment
+
+The exploratory phase of [issue #41](https://github.com/bsul24/bead-chart-generator/issues/41) is complete. Karli reviewed the real-design preview and approved the direction. The remaining checks belong to the production artwork work in #45.
+
+## Findings from the Worksheet trials
+
+- All three original SVGs uploaded and placed successfully, including transparent gaps. Independent inspection confirmed the tapered Stringing Charts remained vector in both PDF Standard and PDF Print. In both presets the original full Visual Preview became a 6,988 × 3,425 raster image. Upload success alone left vector retention open.
+- Karli found the normalized stagger substantially easier to follow. Removing the accumulated drift changes the projection while preserving all verified slot identities and Skipped Stitches. The two detail panels worked technically, but interrupted the continuous design overview and row tracking she uses while crocheting.
+- Karli approved a dedicated, upright landscape reference page after reviewing Star-centric. The sparse column rulers are readable and useful at five-position intervals. Retain them alongside individual row numbers on both sides. Karli wants the beads elongated horizontally. #45 will make bead width and height independently adjustable.
+- Karli rejected the extra colored outlines because outlines already have a purpose in the Stringing Charts. The pilot can use a single Indicator Bead color and familiar embedded IB labels. Mixed-color presentation is deferred. [Issue #41](https://github.com/bsul24/bead-chart-generator/issues/41)
+
+### Final Canva PDFs
+
+Both PDFs used US Letter landscape. The independent PDF inspection reported the following results.
+
+| PDF | Visual Preview | Stringing Chart |
+| --- | --- | --- |
+| `Untitled design (3).pdf` | Vector artwork | Vector artwork. Neither page contained embedded raster images. |
+| `Untitled design (4).pdf` | Raster image at 3,119 × 1,941 pixels and 300 PPI | Vector artwork |
+
+The exact Canva export settings behind the two filenames remain unverified. The results establish that one Canva output preserved both artworks as vectors and that Canva can rasterize the Visual Preview in another output. SVG remains the preferred export format. Record the Canva preset and settings when verifying the production output so the result can be reproduced.
+
+## Final samples
+
+Run `node docs/prototypes/generate-canva-artwork.ts` from the repo root after installing the repo dependencies. The generator writes its output to the ignored `docs/examples/canva-artwork/` directory. Both Star-centric samples use the local `docs/examples/star-with-colors.txt` export. The source design and generated artwork stay under `docs/examples/`.
+
+| File | Use in the final trial |
+| --- | --- |
+| `star-centric-landscape-sparse-columns.svg` | Star-centric with larger, sparse column labels at both edges. The labels show the end slots and roughly every fifth slot. |
+| `star-centric-landscape-row-numbers.svg` | The same Star-centric artwork, at identical dimensions, with row numbers as the only rulers. |
+| `tapered-stringing-chart-ib-embedded.svg` | Synthetic single-color taper with embedded `(2)IB` and candidate final-row `(4)IB` labels. Mint marks the Indicator Bead swatch for this sample. |
+| `pilot-visual-preview-elongated.svg` | Synthetic comparison using the elongated bead shape and sparse rulers. Use it if the private export is unavailable. |
+
+The Star-centric samples use the verified pilot lattice and the existing parser’s verified Original swatches. Each section’s Bead Groups expand into the paintable slots of the corresponding Design Row in canonical order. The generator checks the dimensions and every row’s count. Both layouts contain all 3,563 beads with their source Bead Letters and 60 transparent Skipped Stitches. Only the column rulers differ between the two samples. [Verified pilot geometry](../pilot-pattern-geometry.md)
+
+The tested sample used a vertically elongated bead with a height-to-width ratio of about 1.67 and rounded ends. Karli's final preference is horizontal elongation, which #45 will address through independent bead width and height. The sample retains normalized staggering, bold Bead Letters, and individual row numbers on both sides. The sparse ruler uses larger type and skips Slot 95 at the top to leave space for endpoint 96. The bottom ruler ends at 95.
+
+### Embedded IB labels and the final row
+
+Rows 35–37 keep a separate `(2)IB` box for each gap with its own pair, even when multiple pairs are adjacent and have the same fill. Row 38 shows two `(4)IB` boxes, one for each corner. Each box accounts for four unique physical Indicator Beads bordering three gaps. This keeps the 71-bead row total intact and represents the structural boundaries. The reference instruction exports each show a uniform run of 71 beads for Row 38, leaving the crochet procedure open.
+
+Carry the unresolved Row 38 check into #45. Have Karli walk Slots 47, 42, 37, and 32 in Crochet Order using her Worksheet instructions. Confirm what happens at the two shared beads and whether a single `(4)IB` box cues the correct sequence. Record any separate instruction a customer needs.
+
+## Handoff to #45
+
+- Carry forward a single continuous, upright Visual Preview for a reusable landscape Canva template. Keep the normalized stagger, canonical positions, verified taper gaps, source Bead Letters and swatches, and individual row numbers on both sides. Include optional sparse column rulers at the top and bottom with labels every five positions and room for the endpoints.
+- Give the designer independent bead width and height controls. Use a horizontally elongated starting shape and carry forward her formatting preferences. Exact proportions and minimum usable placement width remain to be verified with the production preview. Check that customers can read Bead Letters and resume a row at the intended viewing or print size.
+- Use the established Stringing Chart SVG workflow and embedded IB text for the pilot’s single Indicator Bead swatch. Keep distinct structural groups separate and count shared beads once. Carry the final-row notation forward after Karli’s walkthrough. Defer mixed-color Indicator Bead presentation.
+- Use SVG as the preferred artwork export. Canva handles template placement and PDF export. Verify the production output in the template with the export settings recorded, including whether the Visual Preview remains vector and whether the PDF is readable at the intended size. [Issue #45](https://github.com/bsul24/bead-chart-generator/issues/45)
