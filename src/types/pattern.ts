@@ -25,3 +25,35 @@ export type Pattern = {
   colors: Partial<Record<string, string>>;
   shoppingList?: Record<string, number>;
 };
+
+export type PositionId = `${number}:${number}`;
+
+export type DesignSlot = {
+  readonly id: PositionId;
+  readonly slotNumber: number;
+  readonly role: "bead" | "indicator-bead" | "skipped-stitch";
+};
+
+export type DesignRow = {
+  readonly rowNumber: number;
+  readonly slots: readonly DesignSlot[];
+};
+
+export type NativePatternGeometry = {
+  readonly dimensions: {
+    readonly stitchesAround: number;
+    readonly designRowCount: number;
+    readonly beadSize: string;
+    readonly bottomDepth: number;
+  };
+  readonly designRows: readonly DesignRow[];
+  readonly firstRowMarkerId: PositionId;
+};
+
+export type NativePattern = {
+  readonly name: string;
+  readonly geometry: NativePatternGeometry;
+  readonly swatches: Readonly<Partial<Record<string, string>>>;
+  readonly paint: Readonly<Partial<Record<PositionId, string>>>;
+  readonly indicatorBeadLetter?: string;
+};

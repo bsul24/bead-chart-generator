@@ -1,16 +1,4 @@
-type PositionId = `${number}:${number}`;
-type PositionRole = "bead" | "indicator-bead" | "skipped-stitch";
-
-interface DesignSlot {
-  readonly id: PositionId;
-  readonly slotNumber: number;
-  readonly role: PositionRole;
-}
-
-interface DesignRow {
-  readonly rowNumber: number;
-  readonly slots: readonly DesignSlot[];
-}
+import type { DesignRow, DesignSlot, NativePatternGeometry } from "../types/pattern";
 
 const dimensions = {
   stitchesAround: 95,
@@ -48,5 +36,5 @@ const designRows: readonly DesignRow[] = Array.from(
 export const pilotPatternGeometry = {
   dimensions,
   designRows,
-  firstRowMarkerId: "1:2" satisfies PositionId,
-} as const;
+  firstRowMarkerId: "1:2",
+} as const satisfies NativePatternGeometry;
