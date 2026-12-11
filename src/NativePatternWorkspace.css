@@ -216,3 +216,22 @@
   border-color: transparent;
   background: repeating-linear-gradient(135deg, transparent 0 3px, #e1e9e4 3px 4px);
 }
+
+.native-library {
+  margin-bottom: 1rem;
+}
+
+.native-library h2 {
+  margin: 0 0 0.5rem;
+}
+
+.native-library .native-tool-row button {
+  margin: 0;
+  padding: 0.45rem 0.7rem;
+}
+
+.native-library button:disabled,
+.native-editor .native-header button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
