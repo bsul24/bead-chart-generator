@@ -1582,6 +1582,57 @@ async function openNativePainting(t, viewport = { width: 1920, height: 1080 }) {
 const waitForNativePaint = (page, id) =>
   page.locator('[data-position-id="' + id + '"][aria-description="Bead Letter B"]').waitFor({ state: "attached" });
 
+test("Skipped Stitch placeholders remain distinct and locked across a Seam Offset", async (t) => {
+  const page = await openNativePainting(t);
+  const canvas = page.getByRole("region", { name: "Design canvas" });
+  const placeholders = canvas.getByRole("img", { name: /Skipped Stitch$/ });
+  const placeholderIds = () => placeholders.evaluateAll((nodes) => nodes.map((node) => node.dataset.positionId).sort());
+  const originalIds = await placeholderIds();
+  assert.equal(originalIds.length, 60);
+  assert.equal(new Set(originalIds).size, 60);
+
+  const appearance = (id) => nativeSlot(page, id).evaluate((node) => {
+    const { borderTopColor, borderTopStyle, backgroundColor, backgroundImage, left } = getComputedStyle(node, "::before");
+    return { borderTopColor, borderTopStyle, backgroundColor, backgroundImage, inset: parseFloat(left) };
+  });
+  const placeholder = await appearance("38:34");
+  assert.equal(placeholder.borderTopStyle, "solid");
+  assert.equal(placeholder.backgroundColor, "rgba(0, 0, 0, 0)");
+  assert.equal(placeholder.backgroundImage, "none");
+  assert.notEqual(placeholder.borderTopColor, "rgba(0, 0, 0, 0)");
+  assert.ok(placeholder.inset > 0, "adjacent placeholders have separately visible outlines");
+  assert.match((await appearance("38:32")).backgroundImage, /^radial-gradient/);
+
+  const slider = page.getByRole("slider", { name: "Seam Offset" });
+  const [initialX, initialY] = await beadCenter(page, "38:34");
+  const [neighborX, neighborY] = await beadCenter(page, "38:35");
+  const pitch = neighborX - initialX;
+  assert.equal(initialY, neighborY);
+  for (let cut = 0; cut < 34; cut++) await slider.press("ArrowRight");
+  assert.deepEqual(await placeholderIds(), originalIds);
+  assert.deepEqual(await appearance("38:34"), placeholder);
+  const [wrappedX, wrappedY] = await beadCenter(page, "38:34");
+  const [unwrappedX, unwrappedY] = await beadCenter(page, "38:35");
+  assert.ok(Math.abs(wrappedX - unwrappedX - (94 + 4.8 / 16.55) * pitch) < 1,
+    "the wrapped placeholder moves 94 slots plus the seam stagger to the right of its neighbor");
+  assert.ok(Math.abs(wrappedY - unwrappedY - 19.67 / 16.55 * pitch) < 1,
+    "the wrapped placeholder moves one display band down");
+
+  const skipped = nativeSlot(page, "38:34");
+  await skipped.click();
+  assert.equal(await isFocused(skipped), false);
+  await page.getByRole("button", { name: "Fill connected area" }).click();
+  await skipped.click();
+  assert.equal(await canvas.getByRole("button", { name: /Design Row 38, Slot 34\b/ }).count(), 0);
+  assert.equal(await canvas.locator('[aria-description^="Bead Letter"]').count(), 0);
+  assert.equal(await page.getByText("3,564 unassigned bead positions").count(), 1);
+
+  await slider.press("Home");
+  await nativeSlot(page, "38:32").focus();
+  await page.keyboard.press("ArrowRight");
+  assert.ok(await isFocused(nativeSlot(page, "38:37")));
+});
+
 test("native canvas fits the Pattern at smaller cell sizes and retains accurate hit targets after resizing", async (t) => {
   const page = await openNativePainting(t);
   const region = page.getByRole("region", { name: "Design canvas" });

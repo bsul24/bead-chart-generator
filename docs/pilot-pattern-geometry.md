@@ -95,3 +95,23 @@ Countable Skipped Stitch placeholders are tracked in [#52](https://github.com/bs
 - Approved decisions and superseded evidence. [Issue #51 acceptance](#issue-51-resolution-and-acceptance) · [Terminal Bead evidence](#terminal-bead-evidence) · [Earlier short-fixture finding](prototypes/native-authoring-geometry.md#earlier-reference-checks)
 - Last verification passed `npm run verify` with 159 unit and 45 Chromium tests, lint, build, and the glyph check. Both benchmark workloads passed again in both modes after review. [Benchmark baseline](interaction-benchmark.md#baseline-on-the-current-editor)
 - Next check is human review of the uncommitted changes.
+
+## Issue #52 restart checkpoint
+
+- Base SHA `2e119bfc066cbe515a2f2dfbb311ebb4750d1312`. The working tree has uncommitted canvas CSS, browser regression coverage, and this checkpoint. [Issue #52](https://github.com/bsul24/bead-chart-generator/issues/52) · [Issue #51 acceptance](#issue-51-resolution-and-acceptance) · [Earlier short-fixture finding](prototypes/native-authoring-geometry.md#earlier-reference-checks)
+- The existing Skipped Stitch cells get hollow bead outlines when the canvas renders. Seam Offset moves those cells with their existing display runs. Painting across a placeholder can reach the next bead, and keyboard navigation continues to skip the locked cell.
+- The focused Chromium regression failed on the old hatch and passed with the hollow outline. `npm run verify` passed 159 unit and 46 Chromium tests, lint, the production build, and the glyph check. The focused Chromium regression and lint passed again after review strengthened the shifted appearance check.
+- Standards and scope review findings are resolved. The remaining check is Karli's visual acceptance in the native editor.
+
+Two benchmark passes before and two after ran on the same Ubuntu 24.04 WSL2 machine with an Intel Core i7-8700K, Node 24.18.0, Vite 8.3.8, Playwright 1.64.1, and headless Chromium 156.0.8078.4. Each pass used the standard 1920 × 1080 viewport at device scale 1 and the same 95 × 38 pilot, with one warmup and three measured runs per gesture and mode. [Workloads and checks](interaction-benchmark.md#workloads-and-checks)
+
+| Build | Gesture | Median run p95 per pass, before → after | Worst interval, before → after | Gesture duration range, before → after |
+| --- | --- | ---: | ---: | ---: |
+| Development | Drag painting | 16.7 / 16.7 → 16.7 / 16.8 ms | 16.8 → 16.8 ms | 0.93–1.06 → 0.99–1.32 s |
+| Production | Drag painting | 16.7 / 16.7 → 16.7 / 16.7 ms | 16.8 → 16.8 ms | 0.758–0.771 → 0.758–0.773 s |
+| Development | Seam Offset | 50.1 / 50.1 → 50.1 / 50.1 ms | 116.7 → 116.7 ms | 6.38–6.79 → 6.48–6.73 s |
+| Production | Seam Offset | 33.4 / 33.4 → 33.4 / 33.4 ms | 66.7 → 83.3 ms | 4.31–4.57 → 4.42–4.60 s |
+
+Development drag inputs took longer to complete in some post-change runs, with individual p95 and maximum frame intervals within 0.1 ms of baseline. Development Seam Offset p95 ranged from 50.0–66.7 ms before and 50.1–66.6 ms after. Production Seam Offset p95 was 33.4 ms in every run, with one longer maximum interval after the change. Animation callback intervals measure browser scheduling and input pacing.
+
+Every paint stroke delivered 45 moves and committed all 91 expected positions. Every slider sweep delivered 94 moves, ended at cut 94, kept the expected wrapped geometry and seeded paint, and passed all three pointer-hit checks.

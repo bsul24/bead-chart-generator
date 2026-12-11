@@ -239,8 +239,8 @@
 }
 
 .native-skipped::before {
-  border-color: transparent;
-  background: repeating-linear-gradient(135deg, transparent 0 3px, #e1e9e4 3px 4px);
+  inset: calc(0.12 * var(--bead-pitch));
+  border-color: #667e73;
 }
 
 .native-library {
