@@ -9,6 +9,10 @@ Turn Bead-n-String instructions into Stringing Charts for a Canva Worksheet.
 3. Select **Download SVG** for one Stringing Section or **Download All SVGs** for a ZIP. The files use `<pattern>-section-<number>.svg` and `<pattern>-stringing-charts.zip`. Each download captures the applied artwork and Pattern name when you click.
 4. Extract the ZIP if you used the batch download, then upload the SVGs to Canva. Each is transparent, uses the same 200 px intrinsic width, and includes the reading cues. Roboto labels are outlined, so the file carries its own vector artwork. If an SVG reaches 3,000,000 bytes, use fewer Crochet Rows per Stringing Section and retry.
 
+## Native Pattern editor
+
+New pilot Patterns include the independently paintable terminal bead at Design Row 38, Slot 96. For an earlier pilot, open the saved Pattern and select **Upgrade as a copy**. The copy starts with an unassigned terminal bead. The original stays available in the Pattern library and can still be downloaded as an editable backup. [Pilot geometry and rollout](docs/pilot-pattern-geometry.md)
+
 ## Development
 
 Use the Node.js version in [`.nvmrc`](.nvmrc) (`nvm install` if you use nvm). Run `npm ci` to install dependencies and `npm run dev` to start the app.

@@ -109,11 +109,24 @@
   background: #f7faf8;
 }
 
+/* Resolve the container-relative pitch on the canvas before the cells inherit it. */
+@property --bead-pitch {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 14px;
+}
+
+@property --run-offset {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
 .native-canvas {
-  --row-gutter: 2.6rem;
-  --bead-pitch: clamp(12px, (100cqw - var(--row-gutter) - 1px) / (var(--slots-across) + 3), 14px);
+  --row-gutter: 3.4rem;
+  --bead-pitch: clamp(12px, (100cqw - var(--row-gutter) - 1px) / (var(--slots-across) + 1), 14px);
   position: relative;
-  width: calc(var(--row-gutter) + (var(--slots-across) + 3) * var(--bead-pitch));
+  width: calc(var(--row-gutter) + (var(--slots-across) + 1) * var(--bead-pitch));
   padding-block: 0.55rem;
   user-select: none;
 }
@@ -130,10 +143,11 @@
   --bead-pitch: 30px;
 }
 
-.native-design-row {
+.native-design-band {
+  position: relative;
   display: flex;
   align-items: center;
-  height: calc(1.189 * var(--bead-pitch));
+  height: calc(var(--band-pitch) * var(--bead-pitch));
 }
 
 .native-row-number {
@@ -141,25 +155,36 @@
   left: 0;
   z-index: 2;
   flex: 0 0 var(--row-gutter);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
   padding-right: 0.55rem;
   background: #f7faf8;
   color: #465b54;
   text-align: right;
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .native-design-slots {
-  display: grid;
-  grid-auto-columns: var(--bead-pitch);
-  margin-left: calc((1.6 + var(--row-stagger)) * var(--bead-pitch));
+  position: absolute;
+  display: flex;
+  left: var(--row-gutter);
+  transform: translateX(calc((0.5 + var(--run-offset)) * var(--bead-pitch)));
+}
+
+/* Promote moving runs only while dragging the seam. */
+.native-editor:has(.native-view-controls input[type="range"]:active) .native-design-slots {
+  will-change: transform;
 }
 
 .native-center-guide {
   position: absolute;
   z-index: 1;
   inset-block: 0;
-  left: calc(var(--row-gutter) + (1.6 + var(--slots-across) / 2) * var(--bead-pitch));
+  left: calc(var(--row-gutter) + (0.5 + var(--slots-across) / 2) * var(--bead-pitch));
   border-left: 1px dashed #176551;
   pointer-events: none;
 }
@@ -168,7 +193,8 @@
 .native-editor .native-slot:hover {
   position: relative;
   width: var(--bead-pitch);
-  height: calc(1.189 * var(--bead-pitch));
+  height: calc(var(--band-pitch) * var(--bead-pitch));
+  flex: none;
   margin: 0;
   padding: 0;
   border: 0;

@@ -1,4 +1,5 @@
 import type { DesignSlot, NativePattern, NativePatternGeometry, PositionId } from "../types/pattern";
+import { nativeWrappedPhase, projectNativeDesign, type ProjectedSlot } from "./native-pattern-projection";
 import { pilotPatternGeometry } from "./pilot-pattern-geometry";
 import { getSwatch } from "./swatches";
 
@@ -67,40 +68,67 @@ export function getNativeStringingRows(pattern: NativePattern) {
   ));
 }
 
-// The verified default row origins, expressed as fractions of the horizontal pitch.
-function rowStagger(rowIndex: number) {
-  return (1.09 * (rowIndex % 3) - 0.49 * Math.floor(rowIndex / 3)) / 3.886;
+export function getNativeStringingQuantities(pattern: NativePattern) {
+  const quantities: Record<string, number> = {};
+  for (const row of getNativeStringingRows(pattern)) {
+    for (const { beadLetter } of row) {
+      if (beadLetter) quantities[beadLetter] = (quantities[beadLetter] ?? 0) + 1;
+    }
+  }
+  return quantities;
 }
 
 export function fillConnectedArea(pattern: NativePattern, id: PositionId, letter: string): NativePattern {
   const previous = pattern.paint[id];
   if (findPosition(pattern.geometry, id)?.role !== "bead" || !Object.hasOwn(pattern.swatches, letter) || previous === letter) return pattern;
 
-  const { designRows } = pattern.geometry;
-  const neighbors = new Map<PositionId, PositionId[]>();
+  const terminalId = pattern.geometry.terminalPlacement?.id;
+  const neighbors = new Map<PositionId, Set<PositionId>>();
   const matchesSeed = (slot: DesignSlot) => slot.role === "bead" && pattern.paint[slot.id] === previous;
-  function connect(from: PositionId, to: DesignSlot) {
+  function connect(from: DesignSlot, to: DesignSlot) {
     if (!matchesSeed(to)) return;
-    if (!neighbors.has(from)) neighbors.set(from, []);
-    if (!neighbors.has(to.id)) neighbors.set(to.id, []);
-    neighbors.get(from)?.push(to.id);
-    neighbors.get(to.id)?.push(from);
+    if (!neighbors.has(from.id)) neighbors.set(from.id, new Set());
+    if (!neighbors.has(to.id)) neighbors.set(to.id, new Set());
+    neighbors.get(from.id)?.add(to.id);
+    neighbors.get(to.id)?.add(from.id);
   }
 
-  for (const [rowIndex, { slots }] of designRows.entries()) {
-    const nextRow = designRows[rowIndex + 1]?.slots;
-    const stagger = Math.floor(rowStagger(rowIndex) - rowStagger(rowIndex + 1));
-    for (const [column, slot] of slots.entries()) {
+  function connectRuns(
+    from: readonly ProjectedSlot[], to: readonly ProjectedSlot[] | undefined,
+    offset: number, [minDistance, maxDistance]: readonly [number, number],
+  ) {
+    if (!to) return;
+    let firstCandidate = 0;
+    for (const slot of from) {
       if (!matchesSeed(slot)) continue;
-      connect(slot.id, slots[(column + 1) % slots.length]);
-
-      // Add both directions of each edge, including at a 95/96-slot seam.
-      if (nextRow) {
-        const leftColumn = column + stagger + nextRow.length;
-        connect(slot.id, nextRow[leftColumn % nextRow.length]);
-        connect(slot.id, nextRow[(leftColumn + 1) % nextRow.length]);
+      const minX = slot.x + minDistance - offset;
+      const maxX = slot.x + maxDistance - offset;
+      while (to[firstCandidate]?.x <= minX) firstCandidate++;
+      for (let candidate = firstCandidate; to[candidate]?.x < maxX; candidate++) {
+        // A cut separates the unwrapped slot from the wrapped one.
+        if (offset > 0 && to[candidate].slotNumber >= slot.slotNumber) continue;
+        connect(slot, to[candidate]);
       }
     }
+  }
+
+  const { bands } = projectNativeDesign(pattern.geometry);
+  // The measured Terminal Bead placement supplies its end contact in the normalized view.
+  // The repeating seam join applies to the regular lattice.
+  const regular = bands.map(({ slots }) => slots.filter(({ id }) => id !== terminalId));
+  const wrapAdvance = pattern.geometry.dimensions.stitchesAround + nativeWrappedPhase;
+  const staggeredContact = [-1 + 1e-6, 1 - 1e-6] as const;
+  const sameBandContact = [0.995, 1.005] as const;
+  for (const [index, { slots }] of bands.entries()) {
+    for (let column = 1; column < slots.length; column++) {
+      if (matchesSeed(slots[column - 1])) connect(slots[column - 1], slots[column]);
+    }
+    connectRuns(slots, bands[index + 1]?.slots, 0, staggeredContact);
+    // A copy of the regular strip one band down and one circumference to the
+    // right exposes the seam contacts before any editor fit adjustments.
+    connectRuns(regular[index], regular[index - 2], wrapAdvance, staggeredContact);
+    connectRuns(regular[index], regular[index - 1], wrapAdvance, sameBandContact);
+    connectRuns(regular[index], regular[index], wrapAdvance, staggeredContact);
   }
 
   const paint: Partial<Record<PositionId, string>> = { ...pattern.paint, [id]: letter };
@@ -113,23 +141,4 @@ export function fillConnectedArea(pattern: NativePattern, id: PositionId, letter
     }
   }
   return { ...pattern, paint };
-}
-
-export function projectNativeRows(geometry: NativePatternGeometry, seamOffset: number) {
-  const slotsAcross = Math.max(...geometry.designRows.map(({ slots }) => slots.length));
-  return geometry.designRows.map((row, rowIndex) => {
-    const offset = seamOffset % row.slots.length;
-    const wrapColumn = row.slots.length - offset;
-    const wrapGap = slotsAcross - row.slots.length;
-    const slots = [...row.slots.slice(offset), ...row.slots.slice(0, offset)].map((slot, column) => ({
-      ...slot,
-      // Keep wrapped slots aligned across rows with and without Spiral Compensation.
-      viewColumn: column < wrapColumn ? column : column + wrapGap,
-    }));
-    return {
-      ...row,
-      slots,
-      stagger: rowStagger(rowIndex),
-    };
-  });
 }

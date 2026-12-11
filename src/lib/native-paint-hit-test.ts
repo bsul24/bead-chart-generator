@@ -1,20 +1,20 @@
 import type { DesignSlot } from "../types/pattern";
+import type { projectNativeDesign } from "./native-pattern-projection";
 
-type ProjectedRow = { slots: readonly (DesignSlot & { viewColumn: number })[] };
-
-export function measurePaintGrid(canvas: HTMLDivElement, projectedRows: readonly ProjectedRow[]) {
+export function measurePaintGrid(canvas: HTMLDivElement, bands: ReturnType<typeof projectNativeDesign>["bands"]) {
   const origin = canvas.getBoundingClientRect();
-  const rows = Array.from(canvas.querySelectorAll(".native-design-slots"), (element, index) => {
+  const rows = Array.from(canvas.querySelectorAll(".native-design-band"), (element, index) => {
     const rect = element.getBoundingClientRect();
-    const { slots } = projectedRows[index];
-    const columns: DesignSlot[] = [];
-    for (const slot of slots) columns[slot.viewColumn] = slot;
+    const runs = Array.from(element.querySelectorAll(".native-design-slots"), (run, runIndex) => {
+      const bounds = run.getBoundingClientRect();
+      const { slots } = bands[index].runs[runIndex];
+      return { left: bounds.left - origin.left, right: bounds.right - origin.left, pitch: bounds.width / slots.length, slots };
+    });
     return {
       top: rect.top - origin.top,
       bottom: rect.bottom - origin.top,
-      left: rect.left - origin.left,
-      pitch: rect.width / columns.length,
-      columns,
+      // A rounding overlap belongs to the later run, matching DOM paint order.
+      runs: runs.reverse(),
     };
   });
   return { rows, gutter: canvas.querySelector(".native-row-number")?.getBoundingClientRect().width ?? 0 };
@@ -43,6 +43,9 @@ export function getPaintHit(grid: PaintGrid, viewport: ReturnType<typeof getPain
   const localY = y - viewport.originY;
   const row = grid.rows.find(({ top, bottom }) => top <= localY && localY < bottom);
   if (!row) return;
-  const slot = row.columns[Math.floor((x - viewport.originX - row.left) / row.pitch)];
+  const localX = x - viewport.originX;
+  const run = row.runs.find(({ left, right }) => left <= localX && localX < right);
+  if (!run) return;
+  const slot: DesignSlot | undefined = run.slots[Math.floor((localX - run.left) / run.pitch)];
   if (slot?.role !== "skipped-stitch") return slot;
 }

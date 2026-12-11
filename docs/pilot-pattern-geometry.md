@@ -1,14 +1,16 @@
 # Verified pilot Pattern geometry
 
+The native creation fixture includes 3,564 physical beads, 60 Skipped Stitches, and 38 Design Rows. The reference Stringing Charts emit 3,563 beads. Karli confirmed that she strings one additional terminal bead, which is included in the native editor and Stringing Order. [Issue #51](https://github.com/bsul24/bead-chart-generator/issues/51)
+
 The [pilot geometry fixture](../src/lib/pilot-pattern-geometry.ts) covers 95 stitches around, 38 Design Rows, 8/0 beads, and a four-row tapered bottom. The fixture gives each slot a stable one-based `row:slot` identity and stores the First-Row Marker as `1:2`. The editor and both native artworks can use the same geometry under [ADR 0003](adr/0003-preserve-explicit-native-pattern-geometry.md).
 
-## Positional evidence
+## Regular lattice and positional evidence
 
 The embedded Design Previews provide the positional check. Fit a staggered lattice to the occupied upper rows and keep that alignment through the taper. In the 400 × 201 previews, the pitch is about 3.886 pixels between slot centers and 4.619 pixels between rows. Number slots left to right within each Design Row in the default view. Two previews independently expose all 60 gaps as light, partially transparent cells between opaque beads. One other preview colors some gap centers like the bordering beads, so it serves as a sequence cross-check using the independently traced gaps.
 
 At that scale the default view steps the row origin about 1.09 pixels to the right for the second Design Row of each three-row block and 2.18 pixels to the right for the third, relative to the first row of the block. Each successive three-row block starts about 0.49 pixels to the left of the previous block. These measurements define the relative stagger and drift for the handoff.
 
-| Design Row | Slots | Left Skipped Stitch slots | Right Skipped Stitch slots | Beads |
+| Design Row | Regular lattice slots | Left Skipped Stitch slots | Right Skipped Stitch slots | Beads on regular lattice |
 | --- | ---: | --- | --- | ---: |
 | 35 | 95 | 35, 40, 45 | 83, 88, 93 | 89 |
 | 36 | 95 | 34–35, 39–40, 44–45 | 82–83, 87–88, 92–93 | 83 |
@@ -21,14 +23,61 @@ Each gap has two structural Indicator Beads, one immediately before it and one i
 
 ## Traversal and First-Row Marker
 
-After tracing the gaps, read the remaining bead centers from left to right within each Design Row. Compare the rows from top to bottom with the numbered Crochet Rows in the instruction export. Classify the colors using each reference’s Original swatches, then compare the trace with the expanded Bead Groups. All 38 expanded rows matched in both complete instruction references. They independently give 3,563 beads and the four taper totals in the table. The lattice contains 3,623 slots, including the 60 Skipped Stitches.
+After tracing the gaps, read the remaining bead centers from left to right within each Design Row. Compare the rows from top to bottom with the numbered Crochet Rows in the instruction export. Classify the colors using each reference’s Original swatches, then compare the trace with the expanded Bead Groups. All 38 expanded rows match the regular lattice in the two original instruction references. Those exports contain 3,563 ordered beads, including 71 in Row 38. The 3,623 regular-lattice slots include the 60 Skipped Stitches. The follow-up confirms that the exports omit the terminal bead.
 
 Both exports draw the First-Row Marker outline around the second singleton group in Crochet Row 1. With the verified traversal, that is Slot 2 of Design Row 1. The initial two beads share a color in those exports. The asymmetric 95-stitch prototype at the same Row 1 compensation phase independently shows that the second visible slot is the second strung bead. [Prototype marker check](prototypes/native-authoring-geometry.md#earlier-reference-checks)
 
 The [fixture tests](../src/lib/pilot-pattern-geometry.test.ts) check the exact Skipped Stitch slots and Indicator Beads independently of the sequence. The synthetic paint distinguishes both ends of Row 1, both taper corners, and the shared border beads in Row 38. The assertions check the marker identity, the ordered landmarks, each Crochet Row’s bead count, and the full count.
 
-## Native creation handoff
+## Confirmed terminal bead
 
-Use the fixture’s ordered slots for a blank Pattern and save its geometry with the Pattern. Keep color assignments and marker visibility independent of the saved roles and marker identity. Seam Offset changes the view. In the default view, slot numbers run left to right within each staggered row.
+Karli strings one more bead at the end of Row 38. Two follow-up Stringer PDFs both emit 71 Row 38 beads and 3,563 ordered beads. Each Shopping List has exactly one additional bead in the color of the terminal position. In the red experiment, the Shopping List and Editor show 108 red beads and the instructions account for 107. The extra position lies below the regular bottom edge in the unshifted view. Its center follows the same spiral wrap as the rest of the design. The reference palette change colors it with the bottom boundary. The records do not establish whether Bead-n-String accepts an independent edit at that position. [Issue #51](https://github.com/bsul24/bead-chart-generator/issues/51)
 
-The previews contain an extra glyph below the final row. The complete instruction sequences account for every paintable slot and include no extra bead. Its purpose in the reference preview and any link to Shopping List quantities remain unresolved. The native fixture has 38 Design Rows and the Visual Preview can use the same slots as the editor. Linked bottom coloring and the exact projection for a shifted 38-row view remain unverified. The canonical geometry requires no additional reference capture.
+## Canonical representation
+
+| Property | Implementation |
+| --- | --- |
+| Identity and ownership | Append `38:96` to the ordered slots of Design Row 38. Keep all existing IDs and the First-Row Marker at `1:2`. The corrected geometry contains 3,624 positions across 38 Design Rows. |
+| Placement | Version 2 saves `terminalPlacement: { id: "38:96", latticeRow: 39, latticeSlot: 95 }`. The unshifted center is approximately 0.29 horizontal pitch right and one row pitch below `38:95`. The editor projects it with the regular lattice and includes its center in the bounds. The regular Row 38 run has 95 slots. |
+| Structural role and color | The terminal is an ordinary paintable bead. Slot `38:95` borders the last Skipped Stitch and retains its Indicator Bead role. Native Patterns store the terminal’s Swatch by its own ID, independently of any boundary bead. Blank Patterns and upgraded copies start with an unassigned terminal. |
+| Traversal | Emit `38:96` once, after `38:95`, as physical bead 72 of Row 38 and position 3,564 in Stringing Order. It is the first bead worked in Crochet Order for the final pre-strung batch under the existing reversal rule. |
+| Artwork and quantities | The normalized coordinates, canonical Stringing Rows and Stringing Quantities are available from the same saved design. #45 uses them for the Visual Preview and Stringing Charts. An unassigned terminal is visible in the editor, and final native export requires its Swatch under ADR 0002. |
+
+The right corner has four unique Indicator Beads at Slots 80, 85, 90 and 95. The left corner has four at Slots 32, 37, 42 and 47. The terminal can share their Swatch while retaining its ordinary role. In #45, confirm whether the candidate `(4)IB` per corner communicates the shared-bead decreases in Crochet Order and whether the terminal needs its own Worksheet cue or group boundary. [Artwork handoff](prototypes/canva-artwork.md#handoff-to-45)
+
+## Seam Offset and connected fill
+
+The editor uses the Test B projection. For a one-based lattice row `r` and slot `s`, let `i = r - 1` and let `w` be 1 when `s <= cut` and 0 otherwise. The display band is `i + w`. The horizontal bead center, in units of bead pitch, is `s - 1 - cut + 95*w + (4.8*(i % 3) - 2.1*floor(i/3) + 4.8*w)/16.55`. The display band pitch is `19.67/16.55` times the horizontal pitch. The slider uses cuts 0–94. Tests also cover reference cut 95. [Projection](../src/lib/native-pattern-projection.ts) · [Test B prototype](prototypes/native-authoring-geometry.html#L206)
+
+The view projects each position once and keeps its canonical ID through painting and keyboard navigation. A display band can contain runs owned by two Design Rows. Its gutter lists the contributing Design Rows in visible order. The drag hit map groups cells by projected band and run, with current viewport clipping and scroll position. A stroke previews once per frame and commits on release. Changes to the projection or cell size cancel an active stroke. Some version 1 backups contain different compensation phases. Where the measured offsets would overlap their cells, the editor moves the later display run enough to keep the hit areas usable.
+
+Connected fill uses contacts from the normalized lattice and the join between regular lattice edges. For the join, the wrap translation moves the regular lattice one band down and one circumference plus the wrapped stagger to the right. This calculation precedes any display spacing adjustment for alternate compensation phases. Fill follows `1:96` to `2:95` and reaches `2:1` through contacts such as `1:1`. [Fill and Stringing Quantities](../src/lib/native-pattern.ts) · [Structure and view decision](adr/0001-separate-crochet-structure-from-color-and-view.md)
+
+The pilot models the Terminal Bead with a single end contact at `38:95`, which immediately precedes it in Stringing Order. In the normalized view, the terminal center lies about 0.29 bead pitch to the right and one band below that Indicator Bead. The Indicator Bead role stops connected fill. At offset 2, the validated projection moves `38:1` and `37:1` next to the terminal on screen. Karli's stringing confirmation and the Shopping List establish the extra physical bead at the end of Row 38. The available evidence leaves physical contact with the two row starts unverified. The pilot applies the repeating seam rule to the regular lattice and uses the terminal's end contact at every offset.
+
+For #44, resolve screen targets to canonical IDs with the projected coordinate map and validate all destinations before changing paint. Use the canonical contact rules when testing connectivity, including at the Terminal Bead. [Projection](../src/lib/native-pattern-projection.ts) · [Browser regressions](../tests/outline-editor.browser.mjs)
+
+## Persistence and rollout
+
+Version 1 saves and backups retain their exact geometry and paint. Version 2 stores and validates the terminal’s identity, lattice placement, final-row ownership, traversal position and ordinary bead role. A mixed library keeps a version per record, so the original can still produce version 1 backups. The version 1 format records regular row lengths of width or width plus one. The terminal is identified by explicit version 2 placement.
+
+| Event | Result |
+| --- | --- |
+| Open, restore or back up an existing version 1 Pattern | Recover exact saved geometry, assignments and unassigned positions, Swatches, Indicator Bead assignment, marker identity and visibility. An exact legacy pilot displays its 71-bead final row and offers **Upgrade as a copy**. |
+| Start a corrected pilot | Create the 3,564-bead geometry with the terminal unassigned and save the new representation as version 2. |
+| Upgrade an eligible legacy pilot | Require the exact legacy pilot dimensions, row lengths, IDs, roles, gaps and marker identity. Copy the working design and add unassigned `38:96`. Preserve the source revision and its backup. Other shapes remain editable as saved. |
+| Save the upgraded copy | Recheck the original revision and eligibility under the cross-tab lock and write the library atomically. The copy receives its own name and revision. A version 2 library prevents writes from the older app. |
+| Cancel, fail or encounter a concurrent change | Cancellation leaves the session and library intact. Read, validation or write failure leaves the prior library and working edits recoverable. A stale source can be reopened at its current revision and upgraded. A late result stays tied to the initiating editor session. |
+| Restore a version 2 backup | Restore exact geometry, terminal placement and assignment from the file alone. Apply the existing copy or explicit replacement behavior for name collisions. A malformed terminal or unsupported version leaves the current editor and library intact. |
+
+The automated projection sweep covers cuts 0–95 and checks 3,624 distinct centers per cut. Browser tests cover painting across shifted runs, terminal hits, scroll and resize, fill identity and persistence recovery. [Domain regressions](../src/lib/native-pattern.test.ts) · [Browser regressions](../tests/outline-editor.browser.mjs) · [Saved geometry decision](adr/0003-preserve-explicit-native-pattern-geometry.md)
+
+## Issue #51 resolution and acceptance
+
+Bill and Karli manually accepted the corrected pilot geometry and the optimized Seam Offset interaction. The wrapped run moves down a display band, the artificial interior gaps are gone, and the canvas updates continuously while dragging. The final slider position matches the displayed bead positions and their hit targets.
+
+The corrected pilot strings the independently paintable Terminal Bead `38:96` once at the end of Row 38, bringing the Pattern to 3,564 physical beads. Version 1 Patterns and backups still open as saved. An eligible pilot can be upgraded as a separate version 2 copy, with the terminal unassigned and the original preserved.
+
+The latest `npm run verify` passed 159 unit tests and 45 Chromium browser tests, plus lint, the production build, and the glyph check. Two full slider sweeps per build on the 95 × 38 Pattern rendered all 94 offset changes. The p95 frame interval fell from 350–383 ms to 50 ms in development and from 233 ms to 33 ms in production. Some headless production frames still exceeded a 60 Hz frame budget.
+
+Countable Skipped Stitch placeholders are tracked in [#52](https://github.com/bsul24/bead-chart-generator/issues/52). The approved retrospective improvements are tracked in [#53](https://github.com/bsul24/bead-chart-generator/issues/53). Motif movement remains with [#44](https://github.com/bsul24/bead-chart-generator/issues/44), and native artwork and final-row Worksheet notation remain with [#45](https://github.com/bsul24/bead-chart-generator/issues/45).

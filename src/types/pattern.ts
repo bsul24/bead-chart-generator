@@ -39,6 +39,12 @@ export type DesignRow = {
   readonly slots: readonly DesignSlot[];
 };
 
+export type TerminalPlacement = {
+  readonly id: PositionId;
+  readonly latticeRow: number;
+  readonly latticeSlot: number;
+};
+
 export type NativePatternGeometry = {
   readonly dimensions: {
     readonly stitchesAround: number;
@@ -48,6 +54,7 @@ export type NativePatternGeometry = {
   };
   readonly designRows: readonly DesignRow[];
   readonly firstRowMarkerId: PositionId;
+  readonly terminalPlacement?: TerminalPlacement;
 };
 
 export type NativePattern = {

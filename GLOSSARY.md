@@ -20,10 +20,13 @@ A formatted document the designer provides to customers for a bead-crochet patte
 One numbered row of bead instructions. Bead-n-String labels each crochet row “Section.”
 
 **Design Row**
-One row of positions in the editable bead layout, including any extra bead for **Spiral Compensation** and any **Skipped Stitches**.
+The canonical group of positions for one **Crochet Row**, including any **Spiral Compensation**, **Skipped Stitches**, or **Terminal Bead**. With a **Seam Offset**, its positions can appear in more than one display band.
 
 **Spiral Compensation**
 One extra bead in every third **Design Row**, starting with Row 1, to keep the motif aligned as the work spirals.
+
+**Terminal Bead**
+The last strung bead of the native pilot, owned by Design Row 38 with its own placement and **Swatch**. Its unshifted position is one lattice band below the regular bottom edge.
 
 **Unassigned Bead Position**
 A paintable position in a **Design Row** that has no bead color assigned.

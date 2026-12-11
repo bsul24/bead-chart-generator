@@ -1626,12 +1626,136 @@ test("native canvas fits the Pattern at smaller cell sizes and retains accurate 
   const upper = await nativeSlot(page, "3:2").boundingBox();
   const lower = await nativeSlot(page, "4:2").boundingBox();
   assert.ok(Math.abs(upper.y + upper.height - lower.y) < 0.05, "consecutive hit areas share a row edge");
-  assert.ok(Math.abs((upper.x - lower.x) / upper.width - (2.18 + 0.49) / 3.886) < 0.01, "row stagger scales with pitch");
+  assert.ok(Math.abs((upper.x - lower.x) / upper.width - (9.6 + 2.1) / 16.55) < 0.01, "row stagger scales with pitch");
   const edge = [Math.max(upper.x, lower.x) + 1, (upper.y + upper.height + lower.y) / 2];
   const edgeSlot = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.dataset.positionId, edge);
   assert.ok(["3:2", "4:2"].includes(edgeSlot));
   await page.mouse.click(...edge);
   assert.equal(await nativeColor(page, edgeSlot), "Bead Letter B");
+});
+
+test("dragging Seam Offset updates live hit targets and retains beads that stay in a display run", async (t) => {
+  const page = await openNativePainting(t);
+  const slider = page.getByRole("slider", { name: "Seam Offset" });
+  await slider.press("ArrowRight");
+  const retained = await nativeSlot(page, "1:96").elementHandle();
+  const crossing = nativeSlot(page, "1:2");
+  const initial = await crossing.boundingBox();
+  const track = await slider.boundingBox();
+  const y = track.y + track.height / 2;
+  const at = (offset) => track.x + 8 + (track.width - 16) * offset / 94;
+
+  await page.mouse.move(at(1), y);
+  await page.mouse.down();
+  await page.mouse.move(at(12), y, { steps: 4 });
+  const liveOffset = Number(await slider.inputValue());
+  assert.ok(liveOffset >= 2 && liveOffset < 94);
+  const shifted = await crossing.boundingBox();
+  assert.ok(Math.abs(shifted.y - initial.y - initial.height) < 0.05, "the bead moves a band while the slider is held");
+  assert.ok(shifted.x > initial.x);
+  assert.ok(await retained.evaluate((node) => node.isConnected), "a bead that stays in its run keeps its DOM node");
+
+  await page.mouse.move(at(94), y, { steps: 5 });
+  await page.mouse.up();
+  assert.equal(await slider.inputValue(), "94");
+  const final = await crossing.boundingBox();
+  assert.ok(final.x < shifted.x, "the last slider position is rendered");
+  const firstUnwrapped = await nativeSlot(page, "1:95").boundingBox();
+  const finalOffsetInCells = (final.x - firstUnwrapped.x) / final.width;
+  assert.ok(Math.abs(finalOffsetInCells - (2 + 4.8 / 16.55)) < 0.01, "the display matches offset 94 exactly");
+  const point = await beadCenter(page, "1:2");
+  assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.dataset.positionId, point), "1:2");
+  await page.mouse.click(...point);
+  assert.equal(await nativeColor(page, "1:2"), "Bead Letter B");
+});
+
+test("drag painting crosses shifted runs and reaches the independent Terminal Bead after scrolling", async (t) => {
+  const page = await openNativePainting(t, { width: 850, height: 900 });
+  const offset = page.getByRole("slider", { name: "Seam Offset" });
+  await offset.press("End");
+  for (let step = 0; step < 4; step++) await offset.press("ArrowLeft");
+  assert.equal(await offset.inputValue(), "90");
+  await page.getByRole("combobox", { name: "Cell size" }).selectOption("large");
+
+  async function drag(from, to) {
+    await nativeSlot(page, from).scrollIntoViewIfNeeded();
+    await page.mouse.move(...await beadCenter(page, from));
+    await page.mouse.down();
+    await page.mouse.move(...await beadCenter(page, to));
+    await waitForNativePaint(page, to);
+    await page.mouse.up();
+  }
+
+  await drag("2:94", "1:2");
+  for (const id of ["2:94", "2:95", "1:1", "1:2"]) assert.equal(await nativeColor(page, id), "Bead Letter B");
+  assert.equal(await nativeColor(page, "1:95"), "Unassigned");
+  await nativeSlot(page, "2:95").focus();
+  await page.keyboard.press("ArrowRight");
+  assert.ok(await isFocused(nativeSlot(page, "1:1")));
+  await page.keyboard.press("ArrowUp");
+  assert.ok(await isFocused(nativeSlot(page, "1:96")));
+
+  await drag("38:2", "38:96");
+  assert.equal(await nativeColor(page, "38:1"), "Bead Letter B");
+  assert.equal(await nativeColor(page, "38:95"), "Unassigned");
+  assert.equal(await nativeColor(page, "38:94"), null);
+  assert.match(await nativeSlot(page, "38:96").getAttribute("aria-label"), /Design Row 38, Slot 96/);
+
+  await offset.press("Home");
+  await offset.press("ArrowRight");
+  await offset.press("ArrowRight");
+  const region = page.getByRole("region", { name: "Design canvas" });
+  await region.evaluate((node) => { node.scrollLeft = node.scrollWidth; });
+  await drag("3:94", "2:2");
+  assert.ok(await region.evaluate((node) => node.scrollLeft > 0));
+
+  await page.mouse.move(...await beadCenter(page, "2:92"));
+  await page.mouse.down();
+  await waitForNativePaint(page, "2:92");
+  await page.setViewportSize({ width: 920, height: 900 });
+  await page.waitForFunction(() => document.querySelector('[data-position-id="2:92"]').getAttribute("aria-description") === "Unassigned");
+  await page.mouse.up();
+  assert.equal(await nativeColor(page, "2:92"), "Unassigned");
+});
+
+test("connected fill preserves regular seam contacts and the Terminal Bead end at every tested offset", async (t) => {
+  const page = await openNativePainting(t);
+  const swatch = page.getByRole("combobox", { name: "Paint Swatch" });
+  const offset = page.getByRole("slider", { name: "Seam Offset" });
+  await page.getByRole("textbox", { name: "Swatch hex color" }).fill("#194");
+  await page.getByRole("button", { name: "Add Swatch" }).click();
+  for (const cut of [0, 2, 94]) {
+    await offset.press(cut === 94 ? "End" : "Home");
+    if (cut === 2) {
+      await offset.press("ArrowRight");
+      await offset.press("ArrowRight");
+    }
+    assert.equal(await offset.inputValue(), String(cut));
+    await swatch.selectOption("A");
+    await page.getByRole("button", { name: "Fill all" }).click();
+    await swatch.selectOption("B");
+    await page.getByRole("button", { name: "Paint bead" }).click();
+    for (const id of ["1:96", "2:95", "2:1", "38:96", "38:1", "37:1"]) await nativeSlot(page, id).click();
+    if (cut === 2) {
+      const terminal = await nativeSlot(page, "38:96").boundingBox();
+      const right = await nativeSlot(page, "38:1").boundingBox();
+      const diagonal = await nativeSlot(page, "37:1").boundingBox();
+      assert.ok(Math.abs(right.y - terminal.y) < 0.05);
+      assert.ok(Math.abs(right.x - terminal.x - terminal.width) < 0.05);
+      assert.ok(Math.abs(terminal.y - diagonal.y - terminal.height) < 0.05);
+      assert.ok(diagonal.x > terminal.x && diagonal.x < right.x);
+    }
+    await swatch.selectOption("C");
+    await page.getByRole("button", { name: "Fill connected area" }).click();
+    await nativeSlot(page, "1:96").click();
+    assert.deepEqual(await page.locator('[aria-description="Bead Letter C"][data-position-id]').evaluateAll((nodes) =>
+      nodes.map((node) => node.dataset.positionId).sort()), ["1:96", "2:95"]);
+    await nativeSlot(page, "38:96").click();
+    assert.equal(await nativeColor(page, "38:96"), "Bead Letter C");
+    assert.equal(await nativeColor(page, "38:1"), "Bead Letter B");
+    assert.equal(await nativeColor(page, "37:1"), "Bead Letter B");
+    assert.equal(await nativeColor(page, "38:95"), "Bead Letter A");
+  }
 });
 
 test("native paint follows fast mouse strokes, commits on release, and stops on cancel", async (t) => {
@@ -1854,6 +1978,7 @@ async function downloadNativeBackup(page) {
 test("a versioned backup recovers the requested saved revision in a fresh browser profile", async (t) => {
   const page = await openNativePainting(t);
   await nativeSlot(page, "1:3").click();
+  await nativeSlot(page, "38:96").click();
   await page.getByRole("checkbox", { name: "Show First-Row Marker" }).uncheck();
   await page.getByRole("button", { name: "Save Pattern", exact: true }).click();
 
@@ -1865,10 +1990,12 @@ test("a versioned backup recovers the requested saved revision in a fresh browse
   await page.getByRole("button", { name: "Create Pattern", exact: true }).click();
   const backup = JSON.parse(await requested.contents);
   assert.equal(requested.name, "canvas-test.pattern.json");
-  assert.equal(backup.version, 1);
+  assert.equal(backup.version, 2);
   assert.equal(backup.pattern.geometry.firstRowMarkerId, "1:2");
   assert.equal(backup.pattern.paint["1:3"], "B");
   assert.equal(backup.pattern.paint["1:4"], undefined);
+  assert.equal(backup.pattern.paint["38:96"], "B");
+  assert.deepEqual(backup.pattern.geometry.terminalPlacement, { id: "38:96", latticeRow: 39, latticeSlot: 95 });
   assert.equal(backup.pattern.showFirstRowMarker, false);
 
   const recovered = await browser.newPage();
@@ -1882,6 +2009,8 @@ test("a versioned backup recovers the requested saved revision in a fresh browse
   await recovered.getByRole("button", { name: "Restore Pattern", exact: true }).click();
   assert.equal(await nativeColor(recovered, "1:3"), "Bead Letter B");
   assert.equal(await nativeColor(recovered, "1:4"), "Unassigned");
+  assert.equal(await nativeColor(recovered, "38:96"), "Bead Letter B");
+  assert.equal(await nativeColor(recovered, "38:95"), "Unassigned");
   assert.equal(await recovered.getByRole("checkbox", { name: "Show First-Row Marker" }).isChecked(), false);
   const roundTrip = JSON.parse(await (await downloadNativeBackup(recovered)).contents);
   assert.deepEqual(roundTrip, backup);
@@ -1889,6 +2018,7 @@ test("a versioned backup recovers the requested saved revision in a fresh browse
   await recovered.getByRole("button", { name: "Native Pattern editor", exact: true }).click();
   await openSavedNative(recovered, "Canvas test");
   assert.equal(await nativeColor(recovered, "1:3"), "Bead Letter B");
+  assert.equal(await nativeColor(recovered, "38:96"), "Bead Letter B");
 });
 
 async function chooseNativeBackup(page, backup) {
@@ -1898,6 +2028,42 @@ async function chooseNativeBackup(page, backup) {
     buffer: Buffer.from(JSON.stringify(backup)),
   });
 }
+
+test("keyboard navigation skips a display band made entirely of Skipped Stitches in a restored Pattern", async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  page.setDefaultTimeout(4000);
+  await page.goto(url);
+  await page.getByRole("button", { name: "Native Pattern editor", exact: true }).click();
+  await page.getByRole("button", { name: "Restore a backup" }).click();
+  await chooseNativeBackup(page, {
+    format: "bead-chart-generator:native-pattern",
+    version: 1,
+    pattern: {
+      name: "Alternate taper",
+      geometry: {
+        dimensions: { stitchesAround: 2, designRowCount: 2, beadSize: "8/0", bottomDepth: 2 },
+        firstRowMarkerId: "1:2",
+        designRows: [
+          { rowNumber: 1, slots: [{ id: "1:1", slotNumber: 1, role: "skipped-stitch" }, { id: "1:2", slotNumber: 2, role: "bead" }] },
+          { rowNumber: 2, slots: [{ id: "2:1", slotNumber: 1, role: "bead" }, { id: "2:2", slotNumber: 2, role: "skipped-stitch" }] },
+        ],
+      },
+      swatches: { A: "#aabbcc" },
+      paint: {},
+      showFirstRowMarker: true,
+    },
+  });
+  await page.getByRole("button", { name: "Restore Pattern", exact: true }).click();
+  await page.getByRole("slider", { name: "Seam Offset" }).press("End");
+  await nativeSlot(page, "1:2").focus();
+  await page.keyboard.press("ArrowDown");
+  assert.ok(await isFocused(nativeSlot(page, "2:1")));
+  await page.keyboard.press("Space");
+  assert.equal(await nativeColor(page, "2:1"), "Bead Letter A");
+  await page.keyboard.press("ArrowUp");
+  assert.ok(await isFocused(nativeSlot(page, "1:2")));
+});
 
 test("invalid and canceled restores preserve the editor, and a name collision offers copy or replacement", async (t) => {
   const page = await openNativePainting(t);
@@ -1929,6 +2095,9 @@ test("invalid and canceled restores preserve the editor, and a name collision of
 
   await restore.click();
   const revisedBackup = structuredClone(backup);
+  revisedBackup.version = 1;
+  delete revisedBackup.pattern.geometry.terminalPlacement;
+  revisedBackup.pattern.geometry.designRows.at(-1).slots.pop();
   revisedBackup.pattern.paint = { "1:5": "A" };
   revisedBackup.pattern.geometry.designRows[0].slots[0].role = "skipped-stitch";
   await chooseNativeBackup(page, revisedBackup);
@@ -1961,6 +2130,11 @@ test("invalid and canceled restores preserve the editor, and a name collision of
   assert.equal(await nativeColor(page, "1:5"), "Bead Letter A");
   await openSavedNative(page, "Canvas test (2)");
   assert.equal(await nativeColor(page, "1:5"), "Bead Letter A");
+  assert.equal(await nativeSlot(page, "38:96").count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Upgrade as a copy" }).count(), 0);
+  assert.deepEqual(JSON.parse(await (await downloadNativeBackup(page)).contents), {
+    ...revisedBackup, pattern: { ...revisedBackup.pattern, name: "Canvas test (2)" },
+  });
 });
 
 test("overlapping saves from two tabs preserve both named Patterns", async (t) => {
@@ -1991,4 +2165,107 @@ test("overlapping saves from two tabs preserve both named Patterns", async (t) =
   await observing.getByRole("button", { name: "Refresh Pattern library", exact: true }).click();
   await openSavedNative(observing, "First tab");
   await openSavedNative(observing, "Second tab");
+});
+
+test("upgrading a version 1 pilot preserves its revision through cancellation, failed writes and a concurrent edit", async (t) => {
+  const seed = await openNativePainting(t);
+  await nativeSlot(seed, "1:3").click();
+  await seed.getByRole("combobox", { name: "Indicator Bead Swatch" }).selectOption("B");
+  await seed.getByRole("checkbox", { name: "Show First-Row Marker" }).uncheck();
+  await seed.getByRole("button", { name: "Save Pattern", exact: true }).click();
+  const original = JSON.parse(await (await downloadNativeBackup(seed)).contents);
+  original.version = 1;
+  original.pattern.name = "Legacy pilot";
+  delete original.pattern.geometry.terminalPlacement;
+  original.pattern.geometry.designRows.at(-1).slots.pop();
+
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  const libraryKey = "bead-chart-generator:native-library";
+  const page = await context.newPage();
+  page.setDefaultTimeout(4000);
+  await page.goto(url);
+  await page.evaluate(({ libraryKey, pattern }) => {
+    localStorage.setItem(libraryKey, JSON.stringify({ version: 1, patterns: [{ revision: "legacy-revision", pattern }] }));
+  }, { libraryKey, pattern: original.pattern });
+  await page.reload();
+  await page.getByRole("button", { name: "Native Pattern editor", exact: true }).click();
+  await openSavedNative(page, "Legacy pilot");
+  assert.match(await page.getByText(/71 beads in the final row/).textContent(), /terminal bead/);
+  assert.equal(await nativeSlot(page, "38:96").count(), 0);
+  assert.equal(await nativeColor(page, "1:3"), "Bead Letter B");
+  assert.deepEqual(JSON.parse(await (await downloadNativeBackup(page)).contents), original);
+
+  const upgrade = page.getByRole("button", { name: "Upgrade as a copy", exact: true });
+  const save = (tab) => tab.getByRole("button", { name: "Save Pattern", exact: true });
+  const readLibraryBytes = () => page.evaluate((key) => localStorage.getItem(key), libraryKey);
+  const initialBytes = await readLibraryBytes();
+  await nativeSlot(page, "1:4").click();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await upgrade.click();
+  assert.equal(await readLibraryBytes(), initialBytes);
+  assert.equal(await nativeColor(page, "1:4"), "Bead Letter A");
+
+  await failNativeWrites(page);
+  page.once("dialog", (dialog) => dialog.accept());
+  await upgrade.click();
+  await page.getByRole("alert").filter({ hasText: "Could not save the upgraded copy" }).waitFor();
+  assert.equal(await readLibraryBytes(), initialBytes);
+  assert.equal(await nativeColor(page, "1:4"), "Bead Letter A");
+  await page.evaluate(() => { window.failNativeSave = false; });
+
+  const otherTab = await context.newPage();
+  otherTab.setDefaultTimeout(4000);
+  await otherTab.goto(url);
+  await otherTab.getByRole("button", { name: "Native Pattern editor", exact: true }).click();
+  await openSavedNative(otherTab, "Legacy pilot");
+  await nativeSlot(otherTab, "1:5").click();
+  await page.evaluate(async (key) => {
+    let held;
+    const acquired = new Promise((resolve) => { held = resolve; });
+    void navigator.locks.request(key, () => new Promise((release) => {
+      window.releaseNativeTestLock = release;
+      held();
+    }));
+    await acquired;
+  }, libraryKey);
+  await save(otherTab).click();
+  await page.waitForFunction(async (key) => (await navigator.locks.query()).pending.some(({ name }) => name === key), libraryKey);
+  page.once("dialog", (dialog) => dialog.accept());
+  await upgrade.click();
+  await page.getByText("Saving upgraded copy…", { exact: true }).waitFor();
+  await page.evaluate(() => window.releaseNativeTestLock());
+  await page.getByRole("alert").filter({ hasText: "The legacy Pattern changed" }).waitFor();
+  assert.equal(await nativeColor(page, "1:4"), "Bead Letter A");
+  assert.equal(await nativeSlot(page, "38:96").count(), 0);
+
+  const concurrentBytes = JSON.parse(await readLibraryBytes());
+  assert.equal(concurrentBytes.version, 1);
+  assert.equal(concurrentBytes.patterns.length, 1);
+  assert.equal(concurrentBytes.patterns[0].pattern.paint["1:5"], "A");
+  page.once("dialog", (dialog) => dialog.accept());
+  await openSavedNative(page, "Legacy pilot");
+  assert.equal(await nativeColor(page, "1:5"), "Bead Letter A");
+  await nativeSlot(page, "1:4").click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await upgrade.click();
+  await page.getByRole("heading", { name: "Legacy pilot (upgraded)", exact: true }).waitFor();
+  assert.equal(await nativeColor(page, "38:96"), "Unassigned");
+  assert.equal(await nativeColor(page, "38:95"), "Bead Letter B");
+  assert.equal(await nativeColor(page, "1:4"), "Bead Letter A");
+  assert.equal(await nativeColor(page, "1:5"), "Bead Letter A");
+  assert.equal(await page.getByRole("checkbox", { name: "Show First-Row Marker" }).isChecked(), false);
+
+  const mixed = JSON.parse(await readLibraryBytes());
+  assert.equal(mixed.version, 2);
+  const { revision, pattern } = concurrentBytes.patterns[0];
+  assert.deepEqual(mixed.patterns[0], { revision, version: 1, pattern });
+  const corrected = JSON.parse(await (await downloadNativeBackup(page)).contents);
+  assert.equal(corrected.version, 2);
+  assert.equal(corrected.pattern.paint["38:96"], undefined);
+  assert.deepEqual(corrected.pattern.geometry.designRows.slice(0, -1), pattern.geometry.designRows.slice(0, -1));
+  assert.deepEqual(corrected.pattern.geometry.designRows.at(-1).slots.slice(0, -1), pattern.geometry.designRows.at(-1).slots);
+  await openSavedNative(page, "Legacy pilot");
+  assert.equal(await nativeColor(page, "1:4"), "Unassigned");
+  assert.deepEqual(JSON.parse(await (await downloadNativeBackup(page)).contents), { ...original, pattern });
 });
