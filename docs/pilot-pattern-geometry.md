@@ -29,9 +29,16 @@ Both exports draw the First-Row Marker outline around the second singleton group
 
 The [fixture tests](../src/lib/pilot-pattern-geometry.test.ts) check the exact Skipped Stitch slots and Indicator Beads independently of the sequence. The synthetic paint distinguishes both ends of Row 1, both taper corners, and the shared border beads in Row 38. The assertions check the marker identity, the ordered landmarks, each Crochet Row’s bead count, and the full count.
 
-## Confirmed terminal bead
+## Terminal Bead evidence
 
-Karli strings one more bead at the end of Row 38. Two follow-up Stringer PDFs both emit 71 Row 38 beads and 3,563 ordered beads. Each Shopping List has exactly one additional bead in the color of the terminal position. In the red experiment, the Shopping List and Editor show 108 red beads and the instructions account for 107. The extra position lies below the regular bottom edge in the unshifted view. Its center follows the same spiral wrap as the rest of the design. The reference palette change colors it with the bottom boundary. The records do not establish whether Bead-n-String accepts an independent edit at that position. [Issue #51](https://github.com/bsul24/bead-chart-generator/issues/51)
+| Source | What it establishes |
+| --- | --- |
+| Reference observation | Two follow-up Stringer PDFs emit 71 Row 38 beads and 3,563 ordered beads. The Editor, Visual Preview, and Shopping List account for the extra bead. In the red experiment, the Editor and Shopping List show 108 red beads and the instructions account for 107. The extra center lies below the default bottom edge, moves with the spiral wrap, and changes color with the bottom boundary in the observed palette change. |
+| Karli-confirmed crochet requirement | She strings the extra physical bead at the end of Row 38. Row 38 has 72 physical beads, and the native pilot has 3,564. |
+| Native product decision | Preserve the bead as a separate, independently paintable position with its own Swatch and explicit placement. Keep one modeled end contact with `38:95` at every Seam Offset. |
+| Open reference and physical questions | The palette change leaves independent editing in Bead-n-String unverified. Screen adjacency to `38:1` and `37:1` at offset 2 leaves physical contact with those beads unverified. |
+
+The short-fixture experiment originally left the glyph’s identity open. The #51 follow-up resolved the omission for the full pilot. Keep private captures and designer exports in the ignored local `docs/examples/` directory. Use synthetic fixtures to pin placement, paint, traversal and contact behavior. [Earlier finding](prototypes/native-authoring-geometry.md#earlier-reference-checks) · [Issue #51](https://github.com/bsul24/bead-chart-generator/issues/51) · [Domain regressions](../src/lib/native-pattern.test.ts) · [Browser regressions](../tests/outline-editor.browser.mjs)
 
 ## Canonical representation
 
@@ -53,7 +60,7 @@ The view projects each position once and keeps its canonical ID through painting
 
 Connected fill uses contacts from the normalized lattice and the join between regular lattice edges. For the join, the wrap translation moves the regular lattice one band down and one circumference plus the wrapped stagger to the right. This calculation precedes any display spacing adjustment for alternate compensation phases. Fill follows `1:96` to `2:95` and reaches `2:1` through contacts such as `1:1`. [Fill and Stringing Quantities](../src/lib/native-pattern.ts) · [Structure and view decision](adr/0001-separate-crochet-structure-from-color-and-view.md)
 
-The pilot models the Terminal Bead with a single end contact at `38:95`, which immediately precedes it in Stringing Order. In the normalized view, the terminal center lies about 0.29 bead pitch to the right and one band below that Indicator Bead. The Indicator Bead role stops connected fill. At offset 2, the validated projection moves `38:1` and `37:1` next to the terminal on screen. Karli's stringing confirmation and the Shopping List establish the extra physical bead at the end of Row 38. The available evidence leaves physical contact with the two row starts unverified. The pilot applies the repeating seam rule to the regular lattice and uses the terminal's end contact at every offset.
+The Terminal Bead’s modeled end contact at `38:95` immediately precedes it in Stringing Order and has an Indicator Bead role that stops connected fill. The repeating seam contact rule applies to the regular lattice.
 
 For #44, resolve screen targets to canonical IDs with the projected coordinate map and validate all destinations before changing paint. Use the canonical contact rules when testing connectivity, including at the Terminal Bead. [Projection](../src/lib/native-pattern-projection.ts) · [Browser regressions](../tests/outline-editor.browser.mjs)
 
@@ -78,6 +85,13 @@ Bill and Karli manually accepted the corrected pilot geometry and the optimized 
 
 The corrected pilot strings the independently paintable Terminal Bead `38:96` once at the end of Row 38, bringing the Pattern to 3,564 physical beads. Version 1 Patterns and backups still open as saved. An eligible pilot can be upgraded as a separate version 2 copy, with the terminal unassigned and the original preserved.
 
-The latest `npm run verify` passed 159 unit tests and 45 Chromium browser tests, plus lint, the production build, and the glyph check. Two full slider sweeps per build on the 95 × 38 Pattern rendered all 94 offset changes. The p95 frame interval fell from 350–383 ms to 50 ms in development and from 233 ms to 33 ms in production. Some headless production frames still exceeded a 60 Hz frame budget.
+At #51 acceptance, `npm run verify` passed 159 unit tests and 45 Chromium browser tests, plus lint, the production build, and the glyph check. In the #51 profiling run, two full slider sweeps per build on the 95 × 38 Pattern rendered all 94 offset changes. The p95 frame interval fell from 350–383 ms to 50 ms in development and from 233 ms to 33 ms in production. Some headless production frames still exceeded a 60 Hz frame budget. Use the [reusable benchmark](interaction-benchmark.md) for future same-machine comparisons.
 
 Countable Skipped Stitch placeholders are tracked in [#52](https://github.com/bsul24/bead-chart-generator/issues/52). The approved retrospective improvements are tracked in [#53](https://github.com/bsul24/bead-chart-generator/issues/53). Motif movement remains with [#44](https://github.com/bsul24/bead-chart-generator/issues/44), and native artwork and final-row Worksheet notation remain with [#45](https://github.com/bsul24/bead-chart-generator/issues/45).
+
+## Issue #53 restart checkpoint
+
+- Base SHA `f7ed07bf8e9a81b68e73adb8b4ad306254d37955`. The working tree has uncommitted benchmark, test helper, and documentation changes.
+- Approved decisions and superseded evidence. [Issue #51 acceptance](#issue-51-resolution-and-acceptance) · [Terminal Bead evidence](#terminal-bead-evidence) · [Earlier short-fixture finding](prototypes/native-authoring-geometry.md#earlier-reference-checks)
+- Last verification passed `npm run verify` with 159 unit and 45 Chromium tests, lint, build, and the glyph check. Both benchmark workloads passed again in both modes after review. [Benchmark baseline](interaction-benchmark.md#baseline-on-the-current-editor)
+- Next check is human review of the uncommitted changes.

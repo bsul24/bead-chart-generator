@@ -8,6 +8,14 @@ For nontrivial stateful or asynchronous work, record the transitions in the issu
 - Cover success, failure, retry, and cancellation or reset as applicable. For asynchronous work, include overlapping requests and late progress, success, or failure after newer work starts or the owning state changes.
 - Turn the transitions most likely to regress into observable acceptance criteria or automated test cases.
 
+## Profile interaction changes
+
+For significant canvas or interaction changes, profile the gesture that changed before requesting review. Reuse the [interaction benchmark](../interaction-benchmark.md) where it covers the gesture. Record before and after results on the same machine with the build mode, workload, and final correctness checks. Timing is optional for unrelated changes and stays out of required CI assertions.
+
+## Record a restart checkpoint
+
+At meaningful phase boundaries, such as approval, implementation handoff, or a paused verification, update a short checkpoint in the issue or linked tracked spec. Include the base SHA, working tree status, links to approved decisions and superseded findings, the last verification and its result, and the next unresolved check. Link summaries and keep transcripts and private reference material out of the checkpoint.
+
 ## Review before requesting commit approval
 
 1. Provide the reviewer the base commit SHA, the issue or agreed spec, the intended scope, and the verification results. Review the uncommitted diff, including relevant untracked files, against both the spec and repository standards.

@@ -31,7 +31,7 @@ A wrong taper can pass all stringing checks. Moving the three right anchors one 
 
 The exploratory geometry phase is complete. The fixtures and manual walkthrough establish the separation between Pattern structure, paint, and view. The pilot representation is recorded in ADR 0003. [Saved Pattern geometry](../adr/0003-preserve-explicit-native-pattern-geometry.md) A pilot can use explicit geometry while it learns which parameterized rules need support. Treat the absolute left anchors, widening at other depths and Spiral Compensation phases, and the marker placement on other geometries as assumptions until there is evidence for them. The two tapered fixtures cover one depth, height, and phase. Only Test B has a paired shifted screenshot. Any seam behavior relied on by an editing task can be checked against that task.
 
-The prototype leaves linked bottom coloring, purchase quantities, and the extra glyph’s identity open. Model the native Visual Preview and Stringing Charts from the same canonical positions. The glyph’s presence in the reference Visual Preview warrants checking its intended crochet role if it matters to the pilot’s Worksheet.
+The prototype left linked bottom coloring, purchase quantities, and the extra glyph’s identity open. The full-pilot follow-up resolved the extra bead’s crochet role and documented the accepted native representation. [Terminal Bead evidence](../pilot-pattern-geometry.md#terminal-bead-evidence)
 
 ## Test C
 

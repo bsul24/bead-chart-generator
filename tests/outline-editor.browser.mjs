@@ -5,16 +5,15 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { unzipSync } from "fflate";
 import { chromium } from "playwright-core";
-import { createServer } from "vite";
+import { beadCenter, createNativePainting, nativeColor, nativeSlot, startBrowserServer } from "./browser-helpers.mjs";
 
 let server;
 let browser;
 let url;
 
 before(async () => {
-  server = await createServer({ server: { host: "127.0.0.1", port: 0, hmr: false } });
-  await server.listen();
-  url = `http://127.0.0.1:${server.httpServer.address().port}/`;
+  server = await startBrowserServer();
+  url = server.url;
   browser = await chromium.launch();
 });
 
@@ -1576,26 +1575,12 @@ async function openNativePainting(t, viewport = { width: 1920, height: 1080 }) {
   const page = await browser.newPage({ viewport });
   t.after(() => page.close());
   page.setDefaultTimeout(4000);
-  await page.goto(url);
-  await page.getByRole("button", { name: "Native Pattern editor", exact: true }).click();
-  await page.getByLabel("Pattern name").fill("Canvas test");
-  await page.getByRole("button", { name: "Create Pattern", exact: true }).click();
-  for (const hex of ["#abc", "#b25"]) {
-    await page.getByRole("textbox", { name: "Swatch hex color" }).fill(hex);
-    await page.getByRole("button", { name: "Add Swatch" }).click();
-  }
+  await createNativePainting(page, url);
   return page;
 }
 
-const nativeSlot = (page, id) => page.locator('[data-position-id="' + id + '"]');
-const nativeColor = (page, id) => nativeSlot(page, id).getAttribute("aria-description");
 const waitForNativePaint = (page, id) =>
   page.locator('[data-position-id="' + id + '"][aria-description="Bead Letter B"]').waitFor({ state: "attached" });
-
-async function beadCenter(page, id) {
-  const { x, y, width, height } = await nativeSlot(page, id).boundingBox();
-  return [x + width / 2, y + height / 2];
-}
 
 test("native canvas fits the Pattern at smaller cell sizes and retains accurate hit targets after resizing", async (t) => {
   const page = await openNativePainting(t);
