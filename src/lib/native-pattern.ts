@@ -2,13 +2,15 @@ import type { DesignSlot, NativePattern, NativePatternGeometry, PositionId } fro
 import { pilotPatternGeometry } from "./pilot-pattern-geometry";
 import { getSwatch } from "./swatches";
 
+export const nativeBeadLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
 export function createPilotPattern(name: string): NativePattern {
-  return { name: name.trim(), geometry: pilotPatternGeometry, swatches: {}, paint: {} };
+  return { name: name.trim(), geometry: pilotPatternGeometry, swatches: {}, paint: {}, showFirstRowMarker: true };
 }
 
 export function setNativeSwatch(pattern: NativePattern, letter: string, input: string): NativePattern {
   const { fill } = getSwatch(input);
-  if (!fill || !/^[A-Z]$/.test(letter) || pattern.swatches[letter] === fill) return pattern;
+  if (!fill || (letter.length !== 1 || !nativeBeadLetters.includes(letter)) || pattern.swatches[letter] === fill) return pattern;
   return { ...pattern, swatches: { ...pattern.swatches, [letter]: fill } };
 }
 

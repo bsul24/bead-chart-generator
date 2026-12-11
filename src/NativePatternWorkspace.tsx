@@ -1,16 +1,28 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type Ref } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import {
   createPilotPattern,
   fillConnectedArea,
   fillNativePattern,
   getPositionBeadLetter,
+  nativeBeadLetters,
   paintNativePosition,
   paintNativePositions,
   projectNativeRows,
   setIndicatorBeadSwatch,
   setNativeSwatch,
 } from "./lib/native-pattern";
+import { downloadBlob, getPatternFileSlug } from "./lib/file-download";
+import {
+  findSavedNativePattern,
+  listenForNativeLibraryChanges,
+  NativePatternConflict,
+  parseNativeBackup,
+  readNativeLibrary,
+  saveNativePattern,
+  serializeNativeBackup,
+  type SavedNativePattern,
+} from "./lib/native-pattern-library";
 import { getPaintHit, getPaintViewport, measurePaintGrid, type PaintGrid } from "./lib/native-paint-hit-test";
 import { pilotPatternGeometry } from "./lib/pilot-pattern-geometry";
 import { getSwatch, previewPlaceholderFill } from "./lib/swatches";
@@ -39,74 +51,305 @@ function getPreviewLetter(pattern: NativePattern, preview: PaintPreview | undefi
   return painted ? preview?.letter : getPositionBeadLetter(pattern, slot);
 }
 
+type EditorSession = { id: number; pattern: NativePattern; saved?: SavedNativePattern };
+
+type LibraryState = { patterns: SavedNativePattern[]; readFailed: boolean; stale?: boolean };
+
+function loadLibrary(): LibraryState {
+  try {
+    return { patterns: readNativeLibrary(), readFailed: false };
+  } catch {
+    return { patterns: [], readFailed: true };
+  }
+}
+
 export default function NativePatternWorkspace() {
-  const [session, setSession] = useState<{ id: number; pattern: NativePattern }>();
-  const [replacing, setReplacing] = useState(false);
+  const [session, setSession] = useState<EditorSession>();
+  const [library, setLibrary] = useState(loadLibrary);
+  const [selectedName, setSelectedName] = useState("");
+  const [message, setMessage] = useState("");
+  const [downloadError, setDownloadError] = useState("");
+  const [canSaveCopy, setCanSaveCopy] = useState(false);
+  const [creatingAnother, setCreatingAnother] = useState(false);
   const [name, setName] = useState("");
-  const [nameError, setNameError] = useState(false);
+  const [nameError, setNameError] = useState("");
+  const [restoring, setRestoring] = useState(false);
+  const [writing, setWriting] = useState(false);
   const startAnotherButton = useRef<HTMLButtonElement>(null);
-  const creating = !session || replacing;
+  const restoreButton = useRef<HTMLButtonElement>(null);
+  const creating = !session || creatingAnother;
+  const dirty = Boolean(session && session.pattern !== session.saved?.pattern);
+  const selected = findSavedNativePattern(library.patterns, selectedName);
+
+  useEffect(() => listenForNativeLibraryChanges(() => {
+    setLibrary((current) => current.stale ? current : { ...current, stale: true });
+  }), []);
+
+  const setPattern = useCallback((edit: (pattern: NativePattern) => NativePattern) => {
+    setSession((current) => {
+      if (!current) return current;
+      const pattern = edit(current.pattern);
+      return pattern === current.pattern ? current : { ...current, pattern };
+    });
+  }, []);
+
+  function startSession(pattern: NativePattern, saved?: SavedNativePattern) {
+    setSession((current) => ({ id: (current?.id ?? 0) + 1, pattern, saved }));
+    setCreatingAnother(false);
+    setMessage("");
+    setDownloadError("");
+    setCanSaveCopy(false);
+    setName("");
+    setNameError("");
+  }
 
   function createPattern(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!name.trim()) {
-      setNameError(true);
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setNameError("Enter a Pattern name.");
       return;
     }
-    const pattern = createPilotPattern(name);
-    setSession((current) => ({ id: (current?.id ?? 0) + 1, pattern }));
-    setReplacing(false);
-    setName("");
+    if (findSavedNativePattern(library.patterns, trimmed)) {
+      setNameError("A saved Pattern already uses this name. Enter a different name or open the saved Pattern.");
+      return;
+    }
+    startSession(createPilotPattern(trimmed));
+  }
+
+  async function saveCurrent(copy = false) {
+    if (!session || writing) return;
+    setWriting(true);
+    try {
+      const { patterns, saved } = await saveNativePattern(session.pattern, copy ? { copy } : { replace: session.saved });
+      setLibrary({ patterns, readFailed: false });
+      setSelectedName(saved.pattern.name);
+      setSession({ ...session, pattern: saved.pattern, saved });
+      setMessage("");
+      setCanSaveCopy(false);
+    } catch (error) {
+      if (error instanceof NativePatternConflict) {
+        setLibrary(loadLibrary());
+        setCanSaveCopy(true);
+        setMessage("A saved Pattern with this name changed or already exists. Save your edits as a copy.");
+      } else {
+        const retry = copy ? "Save as a copy" : "Save Pattern";
+        setMessage(`Could not save the Pattern. Your edits are still open. Check browser storage, then try ${retry} again.`);
+      }
+    } finally {
+      setWriting(false);
+    }
+  }
+
+  function openSelected() {
+    if (!selected || (dirty && !window.confirm("Discard unsaved edits and open the saved Pattern?"))) return;
+    const latest = loadLibrary();
+    setLibrary(latest);
+    if (latest.readFailed) return;
+    const saved = findSavedNativePattern(latest.patterns, selected.pattern.name);
+    if (saved) startSession(saved.pattern, saved);
+    else setMessage("This Pattern is no longer in the library. Choose another saved Pattern.");
+  }
+
+  function downloadBackup(selected: SavedNativePattern) {
+    try {
+      const latest = loadLibrary();
+      if (!latest.readFailed) setLibrary(latest);
+      const saved = latest.readFailed ? selected : findSavedNativePattern(latest.patterns, selected.pattern.name);
+      if (!saved) {
+        setDownloadError("This Pattern is no longer in the library. Choose another saved Pattern.");
+        return;
+      }
+      const json = serializeNativeBackup(saved);
+      downloadBlob(new Blob([json], { type: "application/json" }),
+        `${getPatternFileSlug(saved.pattern.name)}.pattern.json`);
+      setDownloadError("");
+    } catch {
+      setDownloadError("Could not download the Pattern backup. Try downloading it again.");
+    }
+  }
+
+  async function restorePattern(pattern: NativePattern, replace?: SavedNativePattern) {
+    if (writing || (dirty && !window.confirm("Discard unsaved edits and open the restored Pattern?"))) return;
+    setWriting(true);
+    try {
+      const { patterns, saved } = await saveNativePattern(pattern, replace ? { replace } : { copy: true });
+      setLibrary({ patterns, readFailed: false });
+      setSelectedName(saved.pattern.name);
+      setRestoring(false);
+      startSession(saved.pattern, saved);
+    } catch (error) {
+      if (error instanceof NativePatternConflict) {
+        setLibrary(loadLibrary());
+        setMessage("The saved Pattern changed. Review the current restore options and try again.");
+      } else {
+        setMessage("Could not restore the Pattern. Check that browser storage is available, then try restoring again.");
+      }
+    } finally {
+      setWriting(false);
+    }
   }
 
   return (
     <div className="native-workspace">
-      {creating && (
-        <section className="import-panel native-creation" aria-labelledby="native-creation-heading">
-          <h2 id="native-creation-heading">{session ? "Create another Pattern" : "Create a native Pattern"}</h2>
-          <p>{describeGeometry(pilotPatternGeometry.dimensions)}</p>
-          {session && <p>Creating another Pattern discards the native Pattern currently open in this tab.</p>}
-          <form onSubmit={createPattern}>
-            <label htmlFor="native-name">Pattern name</label>
-            <input id="native-name" type="text" value={name} autoFocus={replacing}
-              aria-invalid={nameError || undefined} aria-describedby={nameError ? "native-name-error" : undefined}
-              onChange={(event) => {
-                setName(event.currentTarget.value);
-                setNameError(false);
-              }} />
-            {nameError && <p id="native-name-error" className="import-error" role="alert">Enter a Pattern name.</p>}
-            <div className="import-actions">
-              <button type="submit">Create Pattern</button>
-              {session && (
-                <button type="button" className="secondary-button" onClick={() => {
-                  flushSync(() => setReplacing(false));
-                  startAnotherButton.current?.focus();
-                }}>Cancel</button>
-              )}
-            </div>
-          </form>
+      {writing && <p role="status">{restoring ? "Restoring Pattern…" : "Saving Pattern…"}</p>}
+      <div inert={writing}>
+        <section className="import-panel native-library" aria-labelledby="native-library-heading" hidden={restoring}>
+          <h2 id="native-library-heading">Pattern library</h2>
+          <div className="native-tool-row">
+            {library.patterns.length > 0 && (
+              <>
+                <label htmlFor="native-saved-pattern">Saved Pattern</label>
+                <select id="native-saved-pattern" value={selected?.pattern.name ?? ""}
+                  onChange={(event) => setSelectedName(event.currentTarget.value)}>
+                  <option value="" disabled>Choose a Pattern</option>
+                  {library.patterns.map(({ pattern }) => <option key={pattern.name} value={pattern.name}>{pattern.name}</option>)}
+                </select>
+                <button type="button" className="secondary-button" disabled={!selected} onClick={openSelected}>Open saved Pattern</button>
+                <button type="button" className="secondary-button" disabled={!selected}
+                  onClick={() => selected && downloadBackup(selected)}>Download saved backup</button>
+              </>
+            )}
+            <button type="button" className="secondary-button" ref={restoreButton} onClick={() => {
+              setLibrary(loadLibrary());
+              setMessage("");
+              setRestoring(true);
+            }}>Restore a backup</button>
+            {(library.stale || library.readFailed) && (
+              <button type="button" className="secondary-button" onClick={() => setLibrary(loadLibrary())}>
+                {library.readFailed ? "Retry opening library" : "Refresh Pattern library"}
+              </button>
+            )}
+          </div>
+          {library.readFailed && (
+            <p className="import-error" role="alert">Could not open the Pattern library. Check browser storage and retry.</p>
+          )}
+          {downloadError && <p className="import-error" role="alert">{downloadError}</p>}
         </section>
-      )}
-      {session && (
-        <div hidden={creating}>
-          <NativePatternEditor key={session.id} initialPattern={session.pattern} startAnotherButton={startAnotherButton} onStartAnother={() => {
-            setName("");
-            setNameError(false);
-            setReplacing(true);
+        {restoring && (
+          <NativePatternRestore library={library.patterns} onRestore={restorePattern} onChooseFile={() => setMessage("")} onCancel={() => {
+            flushSync(() => {
+              setMessage("");
+              setRestoring(false);
+            });
+            restoreButton.current?.focus();
           }} />
-        </div>
-      )}
+        )}
+        {message && <p className="import-error" role="alert">{message}</p>}
+        {creating && (
+          <section className="import-panel native-creation" aria-labelledby="native-creation-heading" hidden={restoring}>
+            <h2 id="native-creation-heading">{session ? "Create another Pattern" : "Create a native Pattern"}</h2>
+            <p>{describeGeometry(pilotPatternGeometry.dimensions)}</p>
+            {dirty && <p>Creating another Pattern discards unsaved edits to the open Pattern.</p>}
+            <form onSubmit={createPattern}>
+              <label htmlFor="native-name">Pattern name</label>
+              <input id="native-name" type="text" value={name} autoFocus={creatingAnother}
+                aria-invalid={Boolean(nameError) || undefined} aria-describedby={nameError ? "native-name-error" : undefined}
+                onChange={(event) => {
+                  setName(event.currentTarget.value);
+                  setNameError("");
+                }} />
+              {nameError && <p id="native-name-error" className="import-error" role="alert">{nameError}</p>}
+              <div className="import-actions">
+                <button type="submit">Create Pattern</button>
+                {session && (
+                  <button type="button" className="secondary-button" onClick={() => {
+                    flushSync(() => setCreatingAnother(false));
+                    startAnotherButton.current?.focus();
+                  }}>Cancel</button>
+                )}
+              </div>
+            </form>
+          </section>
+        )}
+        {session && (
+          <div hidden={creating || restoring}>
+            <NativePatternEditor key={session.id} pattern={session.pattern} setPattern={setPattern}
+              actions={
+                <>
+                  <p role="status">{dirty ? "Unsaved edits" : "Saved to this browser"}</p>
+                  <div className="native-tool-row">
+                    <button type="button" disabled={!dirty} onClick={() => saveCurrent()}>Save Pattern</button>
+                    {canSaveCopy && <button type="button" onClick={() => saveCurrent(true)}>Save as a copy</button>}
+                    <button type="button" className="secondary-button" ref={startAnotherButton} onClick={() => {
+                      setName("");
+                      setNameError("");
+                      setCreatingAnother(true);
+                    }}>Create another Pattern</button>
+                  </div>
+                </>
+              } />
+          </div>
+        )}
+      </div>
     </div>
   );
 }
 
-function NativePatternEditor({ initialPattern, startAnotherButton, onStartAnother }: {
-  initialPattern: NativePattern;
-  startAnotherButton: Ref<HTMLButtonElement>;
-  onStartAnother: () => void;
+function NativePatternRestore({ library, onChooseFile, onRestore, onCancel }: {
+  library: SavedNativePattern[];
+  onChooseFile: () => void;
+  onRestore: (pattern: NativePattern, replace?: SavedNativePattern) => void;
+  onCancel: () => void;
 }) {
-  const [pattern, setPattern] = useState(initialPattern);
-  const [activeLetter, setActiveLetter] = useState("");
+  const [selection, setSelection] = useState<{ pattern?: NativePattern; error?: string; reading?: boolean }>({});
+  const request = useRef(0);
+  const pattern = selection.pattern;
+  const match = pattern && findSavedNativePattern(library, pattern.name);
+
+  async function chooseFile(file?: File) {
+    const id = ++request.current;
+    onChooseFile();
+    setSelection(file ? { reading: true } : {});
+    if (!file) return;
+    try {
+      const contents = await file.text();
+      if (id !== request.current) return;
+      setSelection({ pattern: parseNativeBackup(contents) });
+    } catch (error) {
+      if (id === request.current) {
+        const detail = error instanceof Error && !(error instanceof DOMException) ? error.message : "The file could not be read.";
+        setSelection({ error: `${detail} Choose another editable Pattern backup.` });
+      }
+    }
+  }
+
+  return (
+    <section className="import-panel native-creation" aria-labelledby="native-restore-heading">
+      <h2 id="native-restore-heading">Restore a Pattern backup</h2>
+      <label htmlFor="native-backup-file">Editable Pattern backup</label>
+      <input id="native-backup-file" type="file" accept=".json,application/json" autoFocus onChange={(event) => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = "";
+        void chooseFile(file);
+      }} />
+      {selection.reading && <p role="status">Reading backup…</p>}
+      {selection.error && <p className="import-error" role="alert">{selection.error}</p>}
+      {pattern && <p>Ready to restore <strong>{pattern.name}</strong>. {match && "The library already has a Pattern with this name."}</p>}
+      <div className="import-actions">
+        {pattern && (
+          <>
+            <button type="button" onClick={() => onRestore(pattern)}>{match ? "Restore as a copy" : "Restore Pattern"}</button>
+            {match && (
+              <button type="button" className="secondary-button" onClick={() => onRestore(pattern, match)}>Replace saved Pattern</button>
+            )}
+          </>
+        )}
+        <button type="button" className="secondary-button" onClick={() => {
+          request.current++;
+          onCancel();
+        }}>Cancel restore</button>
+      </div>
+    </section>
+  );
+}
+
+function NativePatternEditor({ pattern, setPattern, actions }: {
+  pattern: NativePattern;
+  setPattern: (edit: (pattern: NativePattern) => NativePattern) => void;
+  actions: ReactNode;
+}) {
+  const [activeLetter, setActiveLetter] = useState(() => Object.keys(pattern.swatches)[0] ?? "");
   const [swatchInput, setSwatchInput] = useState("");
   const [swatchError, setSwatchError] = useState(false);
   const [tool, setTool] = useState<"paint" | "fill">("paint");
@@ -128,11 +371,13 @@ function NativePatternEditor({ initialPattern, startAnotherButton, onStartAnothe
     return { rowLetters, unassignedCount: count };
   }, [projectedRows, pattern, strokePreview]);
   const slotsAcross = Math.max(...geometry.designRows.map(({ slots }) => slots.length));
-  const [focusedId, setFocusedId] = useState(geometry.designRows[0].slots[0].id);
+  const [focusedId, setFocusedId] = useState(() =>
+    geometry.designRows[0].slots.find(({ role }) => role !== "skipped-stitch")?.id ?? geometry.firstRowMarkerId,
+  );
   const canvas = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const letters = Object.keys(pattern.swatches);
-  const nextLetter = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[letters.length];
+  const nextLetter = nativeBeadLetters[letters.length];
 
   useEffect(() => {
     heading.current?.focus();
@@ -149,7 +394,7 @@ function NativePatternEditor({ initialPattern, startAnotherButton, onStartAnothe
     if (canvas.current?.hasPointerCapture(current.pointerId)) {
       canvas.current.releasePointerCapture(current.pointerId);
     }
-  }, []);
+  }, [setPattern]);
 
   useEffect(() => {
     function cancelStroke() {
@@ -264,7 +509,7 @@ function NativePatternEditor({ initialPattern, startAnotherButton, onStartAnothe
     finishStroke(false);
     const edit = tool === "paint" ? paintNativePosition : fillConnectedArea;
     setPattern((current) => edit(current, id, activeLetter));
-  }, [activeLetter, finishStroke, tool]);
+  }, [activeLetter, finishStroke, setPattern, tool]);
 
   const moveFocus = useCallback((event: KeyboardEvent<HTMLButtonElement>, rowIndex: number, column: number) => {
     const key = event.key;
@@ -304,9 +549,8 @@ function NativePatternEditor({ initialPattern, startAnotherButton, onStartAnothe
         <div>
           <h2 id="native-pattern-heading" tabIndex={-1} ref={heading}>{pattern.name}</h2>
           <p>{describeGeometry(geometry.dimensions)}</p>
-          <p>Native edits stay in this tab until you reload or close it.</p>
         </div>
-        <button type="button" className="secondary-button" ref={startAnotherButton} onClick={onStartAnother}>Create another Pattern</button>
+        <div>{actions}</div>
       </header>
 
       <div className="native-tools">
@@ -380,6 +624,13 @@ function NativePatternEditor({ initialPattern, startAnotherButton, onStartAnothe
             Center guide
           </label>
           <label>
+            <input type="checkbox" checked={pattern.showFirstRowMarker} onChange={(event) => {
+              const showFirstRowMarker = event.currentTarget.checked;
+              setPattern((current) => ({ ...current, showFirstRowMarker }));
+            }} />
+            Show First-Row Marker
+          </label>
+          <label>
             Cell size
             <select value={cellSize} onChange={(event) => setCellSize(event.currentTarget.value)}>
               <option value="small">Small</option>
@@ -403,7 +654,7 @@ function NativePatternEditor({ initialPattern, startAnotherButton, onStartAnothe
           {showCenterGuide && <span className="native-center-guide" aria-hidden="true" />}
           {projectedRows.map((row, rowIndex) => (
             <NativeDesignRow key={row.rowNumber} row={row} rowIndex={rowIndex}
-              letters={rowLetters[rowIndex]} swatches={pattern.swatches} markerId={geometry.firstRowMarkerId}
+              letters={rowLetters[rowIndex]} swatches={pattern.swatches} markerId={pattern.showFirstRowMarker ? geometry.firstRowMarkerId : undefined}
               focusedId={focusedId.startsWith(row.rowNumber + ":") ? focusedId : undefined}
               tool={tool} applyTool={applyTool} moveFocus={moveFocus} setFocusedId={setFocusedId} />
           ))}
@@ -418,7 +669,7 @@ type DesignRowProps = {
   rowIndex: number;
   letters: readonly (string | undefined)[];
   swatches: NativePattern["swatches"];
-  markerId: PositionId;
+  markerId?: PositionId;
   focusedId?: PositionId;
   tool: "paint" | "fill";
   applyTool: (id: PositionId) => void;

@@ -56,4 +56,5 @@ export type NativePattern = {
   readonly swatches: Readonly<Partial<Record<string, string>>>;
   readonly paint: Readonly<Partial<Record<PositionId, string>>>;
   readonly indicatorBeadLetter?: string;
+  readonly showFirstRowMarker: boolean;
 };
