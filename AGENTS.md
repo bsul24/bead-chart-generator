@@ -14,4 +14,4 @@ This repo uses a single-context layout. See `docs/agents/domain.md`.
 
 ### Engineering workflow
 
-Read `docs/agents/workflow.md` when planning stateful or asynchronous work or handing off changes for review before human commit approval.
+Read `docs/agents/workflow.md` for stateful or asynchronous work, significant interaction changes, and review before human commit approval. Use the issue or linked spec for restart checkpoints.

@@ -30,6 +30,8 @@ On Linux, add `--with-deps` to the Chromium install command if system browser de
 
 Run `npm run verify` locally. GitHub Actions uses the same fail-fast command on pull requests and pushes to `main`. It runs Vitest, ESLint, the build, Chromium regressions, and the generated glyph check.
 
+Run `npm run benchmark:interactions` for opt-in drag painting and Seam Offset measurements in development and production. [Workloads and comparison guide](docs/interaction-benchmark.md)
+
 Regenerate the checked-in glyph data with `uv run --script scripts/generate-chart-glyphs.py`. The script pins its dependencies and reads both [bundled Roboto faces](src/assets/fonts/README.md).
 
 Keep designer references in the ignored `docs/examples/` directory. Record human Canva acceptance in [issue #11](https://github.com/bsul24/bead-chart-generator/issues/11).
