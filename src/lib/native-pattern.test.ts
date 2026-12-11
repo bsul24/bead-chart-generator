@@ -3,11 +3,13 @@ import {
   createPilotPattern,
   fillConnectedArea,
   fillNativePattern,
+  getNativeStringingQuantities,
   getNativeStringingRows,
+  getPositionBeadLetter,
   paintNativePosition,
-  projectNativeRows,
   setNativeSwatch,
 } from "./native-pattern";
+import { projectNativeDesign } from "./native-pattern-projection";
 
 test("a blank pilot Pattern owns explicit geometry and keeps canonical Stringing Order when the Seam Offset changes", () => {
   const blank = createPilotPattern("  Asymmetric motif  ");
@@ -17,7 +19,7 @@ test("a blank pilot Pattern owns explicit geometry and keeps canonical Stringing
   });
   expect(blank.geometry.firstRowMarkerId).toBe("1:2");
   const blankRows = getNativeStringingRows(blank);
-  expect(blankRows.flat()).toHaveLength(3563);
+  expect(blankRows.flat()).toHaveLength(3564);
   expect(blankRows.flat().every(({ beadLetter }) => beadLetter === undefined)).toBe(true);
 
   const palette = setNativeSwatch(setNativeSwatch(blank, "A", "#123"), "B", "#abc");
@@ -25,15 +27,61 @@ test("a blank pilot Pattern owns explicit geometry and keeps canonical Stringing
   const marked = paintNativePosition(first, "1:2", "B");
   const painted = paintNativePosition(marked, "1:96", "B");
 
-  const shifted = projectNativeRows(painted.geometry, 2);
-  expect(shifted[0].slots.slice(0, 2).map(({ id }) => id)).toEqual(["1:3", "1:4"]);
-  expect(shifted[0].slots.slice(-3).map(({ id }) => id)).toEqual(["1:96", "1:1", "1:2"]);
-  expect(shifted[1].slots.slice(-2).map(({ id }) => id)).toEqual(["2:1", "2:2"]);
+  const shifted = projectNativeDesign(painted.geometry, 2);
+  const bandIds = (index: number) => shifted.bands[index].runs.flatMap(({ slots }) => slots.map(({ id }) => id));
+  expect(bandIds(0).slice(0, 2)).toEqual(["1:3", "1:4"]);
+  expect(bandIds(0).at(-1)).toBe("1:96");
+  expect(bandIds(1).slice(-3)).toEqual(["2:95", "1:1", "1:2"]);
+  expect(bandIds(2).slice(-2)).toEqual(["2:1", "2:2"]);
   expect(getNativeStringingRows(painted)[0].slice(0, 3).map(({ id, beadLetter }) => [id, beadLetter]))
     .toEqual([["1:1", "A"], ["1:2", "B"], ["1:3", undefined]]);
   expect(getNativeStringingRows(painted)[0].at(-1)).toMatchObject({ id: "1:96", beadLetter: "B" });
   expect(painted.geometry.firstRowMarkerId).toBe("1:2");
   expect(painted.geometry.designRows[0].slots.map(({ id }) => id)).toEqual(blank.geometry.designRows[0].slots.map(({ id }) => id));
+});
+
+test("the Terminal Bead is independently painted, projected and counted once", () => {
+  const palette = setNativeSwatch(setNativeSwatch(createPilotPattern("Terminal"), "A", "#fff"), "B", "#a00");
+  const filled = fillNativePattern(palette, "A");
+  const pattern = paintNativePosition(filled, "38:96", "B");
+  expect(getNativeStringingRows(palette).at(-1)?.at(-1)).toMatchObject({ id: "38:96", beadLetter: undefined });
+  expect(getNativeStringingRows(pattern).at(-1)?.slice(-2)).toMatchObject([
+    { id: "38:95", beadLetter: "A" },
+    { id: "38:96", beadLetter: "B" },
+  ]);
+  expect(getNativeStringingQuantities(pattern)).toEqual({ A: 3563, B: 1 });
+  expect(getNativeStringingQuantities(palette)).toEqual({});
+  const previewTerminal = projectNativeDesign(pattern.geometry).bands.at(-1)?.slots[0];
+  expect(previewTerminal?.id).toBe("38:96");
+  expect(previewTerminal && getPositionBeadLetter(pattern, previewTerminal)).toBe("B");
+});
+
+test("reference cuts preserve every position and put the Terminal Bead in its measured display band", () => {
+  const { geometry } = createPilotPattern("Seam");
+  const byCut = new Map([
+    [0, { topCount: 96, terminalBand: 38, terminalX: 93.057 }],
+    [95, { topCount: 1, terminalBand: 39, terminalX: 93.347 }],
+    [90, { topCount: 6, terminalBand: 38, terminalX: 3.057 }],
+    [85, { topCount: 11, terminalBand: 38, terminalX: 8.057 }],
+  ]);
+  for (let cut = 0; cut <= 95; cut++) {
+    const { bands } = projectNativeDesign(geometry, cut);
+    const projected = bands.flatMap(({ index, runs }) => runs.flatMap(({ slots }) => slots.map((slot) => ({ ...slot, band: index }))));
+    expect(new Set(projected.map(({ id }) => id)).size).toBe(3624);
+    expect(new Set(projected.map(({ x, band }) => `${x.toFixed(5)}:${band}`)).size).toBe(3624);
+    expect(projected.find(({ id }) => id === "35:35")?.role).toBe("skipped-stitch");
+    for (const { runs } of bands) {
+      if (runs.length !== 2) continue;
+      const gap = runs[1].slots[0].x - runs[0].slots.at(-1)!.x;
+      expect(gap).toBeCloseTo(1, 2);
+    }
+    const reference = byCut.get(cut);
+    if (!reference) continue;
+    expect(bands[0].runs.flatMap(({ slots }) => slots)).toHaveLength(reference.topCount);
+    const terminal = projected.find(({ id }) => id === "38:96");
+    expect(terminal?.band).toBe(reference.terminalBand);
+    expect(terminal?.x).toBeCloseTo(reference.terminalX, 3);
+  }
 });
 
 test("painting and filling keep Skipped Stitches locked and share one Indicator Bead Swatch", () => {
@@ -72,12 +120,71 @@ test("connected fill crosses the seam and adjacent staggered rows, and respects 
   expect(besideTaper.indicatorBeadLetter).toBe("B");
 });
 
-test("either end of a staggered connection across the compensation seam fills the same area", () => {
+test("connected fill follows spatial contacts at both Spiral Compensation transitions", () => {
   let pattern = setNativeSwatch(setNativeSwatch(setNativeSwatch(createPilotPattern("Compensated seam"), "A", "#fff"), "B", "#a00"), "C", "#00a");
   pattern = fillNativePattern(pattern, "A");
-  pattern = paintNativePosition(paintNativePosition(pattern, "1:96", "B"), "2:1", "B");
-
-  for (const seed of ["1:96", "2:1"] as const) {
-    expect(fillConnectedArea(pattern, seed, "C").paint).toMatchObject({ "1:96": "C", "2:1": "C" });
+  for (const id of ["1:96", "2:95", "2:1", "3:1", "4:96"] as const) {
+    pattern = paintNativePosition(pattern, id, "B");
   }
+
+  for (const seed of ["1:96", "2:95"] as const) {
+    expect(fillConnectedArea(pattern, seed, "C").paint).toMatchObject({ "1:96": "C", "2:95": "C", "2:1": "B" });
+  }
+  expect(fillConnectedArea(pattern, "4:96", "C").paint).toMatchObject({ "3:1": "C", "4:96": "C", "1:96": "B" });
+});
+
+test("the Terminal Bead ends at its Indicator Bead contact and stays outside regular seam fill", () => {
+  const base = setNativeSwatch(setNativeSwatch(createPilotPattern("Terminal fill"), "A", "#fff"), "B", "#a00");
+  const pattern = fillNativePattern(base, "A");
+  const filled = fillConnectedArea(pattern, "38:96", "B");
+  expect(filled.paint).toEqual({ ...pattern.paint, "38:96": "B" });
+  expect(filled.indicatorBeadLetter).toBe("A");
+  expect(fillConnectedArea(pattern, "38:1", "B").paint["38:96"]).toBe("A");
+  expect(fillConnectedArea(pattern, "37:1", "B").paint["38:96"]).toBe("A");
+
+  const designRows = pattern.geometry.designRows.map((row) => row.rowNumber === 38
+    ? { ...row, slots: row.slots.map((slot) => slot.id === "38:95" ? { ...slot, role: "bead" as const } : slot) }
+    : row);
+  const ordinaryContact = paintNativePosition({ ...pattern, geometry: { ...pattern.geometry, designRows } }, "38:95", "A");
+  expect(fillConnectedArea(ordinaryContact, "38:96", "B").paint["38:95"]).toBe("B");
+});
+
+test("display spacing for an alternate Spiral Compensation phase leaves canonical fill contacts intact", () => {
+  const base = setNativeSwatch(setNativeSwatch(createPilotPattern("Alternate phase"), "A", "#fff"), "B", "#a00");
+  const designRows = [5, 6, 5, 6].map((width, index) => {
+    const rowNumber = index + 1;
+    const slots = Array.from({ length: width }, (_, column) => ({
+      id: `${rowNumber}:${column + 1}` as const, slotNumber: column + 1, role: "bead" as const,
+    }));
+    return { rowNumber, slots };
+  });
+  const geometry = {
+    dimensions: { stitchesAround: 5, designRowCount: 4, beadSize: "8/0", bottomDepth: 0 },
+    designRows, firstRowMarkerId: "1:2" as const,
+  };
+  const shifted = projectNativeDesign(geometry, 2);
+  const mixedBand = shifted.bands[1].slots;
+  expect(mixedBand.map(({ id }) => id)).toEqual(["2:3", "2:4", "2:5", "2:6", "1:1", "1:2"]);
+  expect(mixedBand[4].x - mixedBand[3].x).toBeCloseTo(1, 5);
+
+  const pattern = { ...base, geometry, paint: { "1:1": "A", "2:1": "A", "2:2": "A" } };
+  const filled = fillConnectedArea(pattern, "1:1", "B");
+  // The other A bead is horizontally adjacent to 2:1, so use different paint
+  // on 2:1 to isolate the apparent shifted contact with 2:2.
+  expect(filled.paint).toEqual({ "1:1": "B", "2:1": "B", "2:2": "B" });
+  const isolated = { ...pattern, paint: { "1:1": "A", "2:2": "A" } };
+  expect(fillConnectedArea(isolated, "1:1", "B").paint).toEqual({ "1:1": "B", "2:2": "A" });
+});
+
+test("connected fill does not cross a color barrier when a legacy Pattern is one stitch around", () => {
+  const base = setNativeSwatch(setNativeSwatch(setNativeSwatch(createPilotPattern("One stitch"), "A", "#fff"), "B", "#a00"), "C", "#00a");
+  const geometry = {
+    dimensions: { stitchesAround: 1, designRowCount: 3, beadSize: "8/0", bottomDepth: 0 },
+    designRows: [1, 2, 3].map((rowNumber) => ({
+      rowNumber, slots: [{ id: `${rowNumber}:1` as const, slotNumber: 1, role: "bead" as const }],
+    })),
+    firstRowMarkerId: "1:1" as const,
+  };
+  const pattern = { ...base, geometry, paint: { "1:1": "A", "2:1": "B", "3:1": "A" } };
+  expect(fillConnectedArea(pattern, "1:1", "C").paint).toEqual({ "1:1": "C", "2:1": "B", "3:1": "A" });
 });

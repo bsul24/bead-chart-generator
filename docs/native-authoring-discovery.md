@@ -2,7 +2,7 @@
 
 The pilot succeeds when Karli creates a representative Pattern, saves and reopens it, repositions a motif, and uses its regenerated Stringing Charts and Visual Preview in a real Canva Worksheet. She can choose the motif when she starts. Production import, re-import, and chart export remain available during development.
 
-Pilot scope discovery, verification of the 38-row creation geometry, and the exploratory Canva trials are complete. Designer acceptance of regenerated production artwork follows the end-to-end pilot. [Verified pilot Pattern geometry](pilot-pattern-geometry.md) · [Canva artwork experiment](prototypes/canva-artwork.md)
+Pilot scope discovery, verification of the 38-row creation geometry, and the exploratory Canva trials are complete. Designer acceptance of regenerated production artwork follows the end-to-end pilot. After the original trials, Karli confirmed in #51 that the pilot includes a terminal bead omitted by the reference instructions. The corrected pilot has 3,564 physical beads. [Verified pilot Pattern geometry](pilot-pattern-geometry.md) · [Canva artwork experiment](prototypes/canva-artwork.md)
 
 The questionnaire answers, Designer Guide and interface screenshots, and controlled experiment exports are kept locally in `docs/examples/native-authoring-research/`. The [first-version requirements](first-version.md) describe the production workflow.
 
@@ -41,7 +41,7 @@ The questionnaire answers, Designer Guide and interface screenshots, and control
 
 - The observed row counts fit a model that removes 6, 12, 18, and 24 beads in successive bottom rows after spiral compensation. The last four rows in Test B and the older 38-row references fit this calculation despite different spiral phases. Karli describes three pairs of Indicator Beads at each of two corners per bottom row, with a Skipped Stitch between each pair. Counts alone cannot identify the corner anchors, exact positions, or how the row turns at the seam.
 - The two tapered fixtures establish the exact gaps at widths 95 and 96 for the tested height, depth, and Spiral Compensation phase. Absolute anchor placement and gap widening at other depths and phases remain open. Test B shows vertical displacement where the editor view wraps. The required seam editing behavior depends on Karli's pilot task.
-- Bead-n-String links the paint color of the observed bottom boundary. Its purpose is unknown. Before treating linked coloring as a native design rule, ask whether Karli uses it for a crochet step or to save editing time.
+- Bead-n-String links the paint color of the observed bottom boundary. The native terminal has an independent Swatch assignment. Karli’s Crochet Order walkthrough will determine whether the terminal needs a separate Worksheet cue. [Artwork handoff](prototypes/canva-artwork.md#handoff-to-45)
 - Native artwork comes from one saved design with complete coloring for final export. An unfinished design can be saved and previewed. See the [structure, color, and view decision](adr/0001-separate-crochet-structure-from-color-and-view.md) and the [native artwork decision](adr/0002-derive-native-artwork-from-one-complete-design.md). The pilot uses [explicit saved geometry](adr/0003-preserve-explicit-native-pattern-geometry.md).
 - Imported instructions can support Stringing Charts without establishing a complete editable layout. Unassigned positions are omitted, and exact Skipped Stitch positions need verification. Use Cat Moon to test one editable transfer.
 - The source library contains paired Stringer entries labeled “Pattern” and “For Generator.” Whether Karli needs distinct repeatable outputs or uses the pair as a workaround remains open for subscription replacement.
@@ -66,7 +66,7 @@ The exploratory geometry phase is complete. The project maintainer performed the
 
 The accepted representation preserves stable Design Row and slot identities, explicit Skipped Stitches, and color assignments by position. It preserves the marker's bead identity separately from its display and treats Seam Offset as view state. [Saved Pattern geometry decision](adr/0003-preserve-explicit-native-pattern-geometry.md)
 
-The tapered fixtures leave the generalized anchor and widening rules open. The extra bottom-right red glyph appears in both tapered editors and in Test C's exported Visual Preview. Its relationship to the crochet structure and Shopping List is unresolved. The prototype used the red boundary as fixture paint. Karli has yet to establish whether linked bottom coloring matters to the pilot.
+The tapered fixtures leave the generalized anchor and widening rules open. The extra bottom-right red glyph appears in both tapered editors and in Test C's exported Visual Preview. The original short-fixture experiment left its relationship to the crochet structure and Shopping List unresolved. The corrected 38-row native pilot has an independent terminal position and an explicit copy upgrade for eligible legacy Patterns. [Pilot geometry and rollout](pilot-pattern-geometry.md)
 
 ## Asymmetric tapered fixture procedure
 

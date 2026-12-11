@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import glyphs from "../../src/lib/chart-glyphs.generated.json" with { type: "json" };
 import { chartConfig, defaultChartLayoutSettings } from "../../src/lib/chart-layout-settings.ts";
-import { pilotPatternGeometry } from "../../src/lib/pilot-pattern-geometry.ts";
+import { legacyPilotPatternGeometry } from "../../src/lib/pilot-pattern-geometry.ts";
 
 const output = new URL("../examples/canva-artwork/", import.meta.url);
 const ink = "#192d2a";
@@ -19,7 +19,7 @@ type Glyph = { advance: number; path: string };
 type Bead = { slotNumber: number; color: string; indicator: boolean };
 type ChartGroup = { color: string; count: number; indicator: boolean };
 type Palette = Readonly<Record<string, { fill: string; text: string }>>;
-type DesignRow = (typeof pilotPatternGeometry.designRows)[number];
+type DesignRow = (typeof legacyPilotPatternGeometry.designRows)[number];
 type PaintedRow = DesignRow & { beads: Bead[] };
 
 function round(value: number) {
@@ -62,7 +62,7 @@ function svg(title: string, width: number, height: number, shapes: string[]) {
   ].join("\n");
 }
 
-const paintedRows = pilotPatternGeometry.designRows.map(row => {
+const paintedRows = legacyPilotPatternGeometry.designRows.map(row => {
   const { rowNumber, slots } = row;
   const beads: Bead[] = [];
   let indicatorIndex = 0;
@@ -99,7 +99,7 @@ async function loadStarCentric() {
     const parsed = parsePattern(readFileSync(source, "utf8"));
     if (!parsed.ok) throw new Error(parsed.error);
     const { colors, metadata, rows } = parsed.pattern;
-    const { designRows, dimensions } = pilotPatternGeometry;
+    const { designRows, dimensions } = legacyPilotPatternGeometry;
     if (metadata.width !== dimensions.stitchesAround || metadata.height !== dimensions.designRowCount
         || metadata.beadSize !== dimensions.beadSize || !metadata.bottomIncluded
         || metadata.bottomHeight !== dimensions.bottomDepth) {
@@ -178,7 +178,7 @@ function visualPreview(
     columnNumberSize, topRulerBaseline, bottomRulerBaseline, boldNumbers,
   } = previewLayouts[layout];
   const slotPitch = 10;
-  const { stitchesAround, designRowCount } = pilotPatternGeometry.dimensions;
+  const { stitchesAround, designRowCount } = legacyPilotPatternGeometry.dimensions;
   const shapes: string[] = [];
   function slotCenter(row: number, slot: number) {
     const index = row - 1;
@@ -279,7 +279,7 @@ function stringingChart() {
     `<path d="M ${left + 72} 15 H 200 L 195 11 M 200 15 L 195 19" fill="none" stroke="${ink}" stroke-width="1.6"/>`,
   ];
   let y = 33;
-  const section = paintedRows.slice(-pilotPatternGeometry.dimensions.bottomDepth).reverse();
+  const section = paintedRows.slice(-legacyPilotPatternGeometry.dimensions.bottomDepth).reverse();
   for (const row of section) {
     let x = left;
     shapes.push(label(`Row ${row.rowNumber}`, left - 8, y + groupHeight / 2 + 5.6, 15, ink, { anchor: "end" }));

@@ -35,8 +35,14 @@ test("preserves the traced Skipped Stitch slots and structural Indicator Beads",
 test("retains canonical Design Row and slot identities through Spiral Compensation", () => {
   const { designRows } = pilotPatternGeometry;
   expect(designRows).toHaveLength(38);
-  expect(designRows.filter(({ slots }) => slots.length === 96).map(({ rowNumber }) => rowNumber))
+  const regularRows = designRows.map((row) => ({
+    ...row,
+    slots: row.slots.filter(({ id }) => id !== "38:96"),
+  }));
+  expect(regularRows.filter(({ slots }) => slots.length === 96).map(({ rowNumber }) => rowNumber))
     .toEqual([1, 4, 7, 10, 13, 16, 19, 22, 25, 28, 31, 34, 37]);
+  expect(designRows[37].slots.at(-1)).toEqual({ id: "38:96", slotNumber: 96, role: "bead" });
+  expect(pilotPatternGeometry).toMatchObject({ terminalPlacement: { id: "38:96", latticeRow: 39, latticeSlot: 95 } });
 
   for (const [rowIndex, row] of designRows.entries()) {
     const rowNumber = rowIndex + 1;
@@ -58,7 +64,7 @@ test("strings an asymmetric assignment in canonical order and identifies the Fir
     "35:34": "F", "35:35": "Z", "35:36": "G", "35:82": "H", "35:83": "Z", "35:84": "J", "35:95": "K",
     "36:33": "E", "36:34": "Z", "36:36": "F", "36:81": "G", "36:82": "Z", "36:84": "H", "36:95": "J",
     "37:33": "J", "37:34": "Z", "37:37": "K", "37:81": "L", "37:82": "Z", "37:85": "M", "37:96": "N",
-    "38:32": "P", "38:37": "Q", "38:42": "R", "38:47": "S", "38:80": "T", "38:85": "U", "38:90": "V", "38:95": "W",
+    "38:32": "P", "38:37": "Q", "38:42": "R", "38:47": "S", "38:80": "T", "38:85": "U", "38:90": "V", "38:95": "W", "38:96": "Y",
   };
   const { designRows, firstRowMarkerId } = pilotPatternGeometry;
   const stringingRows = designRows.map(({ slots }) => slots.filter((slot) => slot.role !== "skipped-stitch"));
@@ -67,9 +73,9 @@ test("strings an asymmetric assignment in canonical order and identifies the Fir
   expect(sequence.map((row) => row.length)).toEqual([
     96, 95, 95, 96, 95, 95, 96, 95, 95, 96, 95, 95,
     96, 95, 95, 96, 95, 95, 96, 95, 95, 96, 95, 95,
-    96, 95, 95, 96, 95, 95, 96, 95, 95, 96, 89, 83, 78, 71,
+    96, 95, 95, 96, 95, 95, 96, 95, 95, 96, 89, 83, 78, 72,
   ]);
-  expect(sequence.join("")).toHaveLength(3563);
+  expect(sequence.join("")).toHaveLength(3564);
 
   expect(sequence[0]).toBe(`ACB${"X".repeat(92)}D`);
   expect(sequence[1]).toBe(`F${"X".repeat(93)}E`);
@@ -77,7 +83,7 @@ test("strings an asymmetric assignment in canonical order and identifies the Fir
     `${"X".repeat(33)}FG${"X".repeat(43)}HJ${"X".repeat(8)}K`,
     `${"X".repeat(32)}EF${"X".repeat(40)}GH${"X".repeat(6)}J`,
     `${"X".repeat(32)}JK${"X".repeat(37)}LM${"X".repeat(4)}N`,
-    `${"X".repeat(31)}PQRS${"X".repeat(32)}TUVW`,
+    `${"X".repeat(31)}PQRS${"X".repeat(32)}TUVWY`,
   ]);
   expect(firstRowMarkerId).toBe("1:2");
   expect(stringingRows[0][1]).toMatchObject({ id: firstRowMarkerId, role: "bead" });

@@ -14,7 +14,7 @@ const skippedStitchesByRow: Readonly<Partial<Record<number, readonly number[]>>>
   38: [33, 34, 35, 36, 38, 39, 40, 41, 43, 44, 45, 46, 81, 82, 83, 84, 86, 87, 88, 89, 91, 92, 93, 94],
 };
 
-const designRows: readonly DesignRow[] = Array.from(
+const regularRows: readonly DesignRow[] = Array.from(
   { length: dimensions.designRowCount },
   (_, rowIndex): DesignRow => {
     const rowNumber = rowIndex + 1;
@@ -32,9 +32,40 @@ const designRows: readonly DesignRow[] = Array.from(
   },
 );
 
+const firstRowMarkerId = "1:2";
+const terminalPlacement = { id: "38:96", latticeRow: 39, latticeSlot: 95 } as const;
+const finalRow = regularRows[dimensions.designRowCount - 1];
+const terminal: DesignSlot = { id: terminalPlacement.id, slotNumber: 96, role: "bead" };
+const designRows: readonly DesignRow[] = [
+  ...regularRows.slice(0, -1),
+  { ...finalRow, slots: [...finalRow.slots, terminal] },
+];
+
+export const legacyPilotPatternGeometry = {
+  dimensions,
+  designRows: regularRows,
+  firstRowMarkerId,
+} as const satisfies NativePatternGeometry;
+
 // Rows and slots are one-based and ordered canonically. Stringing Order omits Skipped Stitches.
 export const pilotPatternGeometry = {
-  dimensions,
+  ...legacyPilotPatternGeometry,
   designRows,
-  firstRowMarkerId: "1:2",
+  terminalPlacement,
 } as const satisfies NativePatternGeometry;
+
+export function isLegacyPilotGeometry(geometry: NativePatternGeometry) {
+  const saved = geometry.dimensions;
+  return !geometry.terminalPlacement && geometry.firstRowMarkerId === firstRowMarkerId &&
+    saved.stitchesAround === dimensions.stitchesAround && saved.designRowCount === dimensions.designRowCount &&
+    saved.beadSize === dimensions.beadSize && saved.bottomDepth === dimensions.bottomDepth &&
+    geometry.designRows.length === regularRows.length &&
+    geometry.designRows.every(({ rowNumber, slots }, index) => {
+      const expected = regularRows[index];
+      return rowNumber === expected.rowNumber && slots.length === expected.slots.length &&
+        slots.every(({ id, slotNumber, role }, column) => {
+          const original = expected.slots[column];
+          return id === original.id && slotNumber === original.slotNumber && role === original.role;
+        });
+    });
+}
