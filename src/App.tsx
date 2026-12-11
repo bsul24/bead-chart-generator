@@ -17,6 +17,7 @@ import { readDraft, serializeDraft, writeDraft, type WorkspaceDraft } from "./li
 import OutlineControls from "./OutlineControls";
 import StringingChart from "./StringingChart";
 import SwatchControls from "./SwatchControls";
+import NativePatternWorkspace from "./NativePatternWorkspace";
 import "./App.css";
 
 type ImportWorkspace = WorkspaceDraft & {
@@ -36,6 +37,24 @@ const discardedDraftMessage = "The workspace was cleared. An older draft may rea
 const rowsPerSectionFormat = new Intl.NumberFormat("en-US", { useGrouping: false });
 
 function App() {
+  const [activeWorkspace, setActiveWorkspace] = useState<"import" | "native">("import");
+
+  return (
+    <main className="import-workspace">
+      <h1>Bead Chart Generator</h1>
+      <nav className="workspace-navigation" aria-label="Pattern workspaces">
+        <button type="button" aria-current={activeWorkspace === "import" ? "page" : undefined}
+          onClick={() => setActiveWorkspace("import")}>Import workspace</button>
+        <button type="button" aria-current={activeWorkspace === "native" ? "page" : undefined}
+          onClick={() => setActiveWorkspace("native")}>Native Pattern editor</button>
+      </nav>
+      <div hidden={activeWorkspace !== "import"}><PatternImportWorkspace /></div>
+      <div hidden={activeWorkspace !== "native"}><NativePatternWorkspace /></div>
+    </main>
+  );
+}
+
+function PatternImportWorkspace() {
   const sourceInput = useRef<HTMLTextAreaElement>(null);
   const newPatternDialog = useRef<HTMLDialogElement>(null);
   const chartSidebar = useRef<HTMLElement>(null);
@@ -301,8 +320,7 @@ function App() {
   }
 
   return (
-    <main className="import-workspace">
-      <h1>Bead Chart Generator</h1>
+    <>
       {draftSave.message && (
         <div className="import-panel draft-storage-warning">
           <p className="import-error" role="alert">{draftSave.message}</p>
@@ -581,7 +599,7 @@ function App() {
           </section>
         </div>
       )}
-    </main>
+    </>
   );
 }
 

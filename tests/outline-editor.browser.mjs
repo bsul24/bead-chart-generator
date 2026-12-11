@@ -1459,3 +1459,272 @@ test("a large Crochet Rows per Stringing Section preference reopens as editable 
   assert.equal(await rows.inputValue(), largeValue);
   assert.equal(await rows.getAttribute("aria-invalid"), null);
 });
+
+test("creates and paints a native Pattern while retaining the import workspace and its draft", async (t) => {
+  const page = await openPattern(t);
+  const source = page.getByLabel("Bead-n-String webpage text");
+  const imported = await source.inputValue();
+  const native = page.getByRole("button", { name: "Native Pattern editor", exact: true });
+  const importWorkspace = page.getByRole("button", { name: "Import workspace", exact: true });
+  await native.click();
+
+  const name = page.getByRole("textbox", { name: "Pattern name" });
+  const create = page.getByRole("button", { name: "Create Pattern", exact: true });
+  await name.fill("   ");
+  await create.click();
+  assert.equal(await page.getByRole("alert").textContent(), "Enter a Pattern name.");
+  await name.fill("Seam motif");
+  await create.click();
+  await page.getByRole("heading", { name: "Seam motif" }).waitFor();
+  assert.ok(await isFocused(page.getByRole("heading", { name: "Seam motif" })));
+  assert.ok(await page.getByText("95 stitches around · 38 Design Rows · 8/0 beads · 4-row taper").isVisible());
+
+  const slot = (id) => page.locator('[data-position-id="' + id + '"]');
+  const color = (id) => slot(id).getAttribute("aria-description");
+  const guide = page.getByRole("checkbox", { name: "Center guide" });
+  assert.ok(await guide.isChecked());
+  await guide.uncheck();
+  assert.equal(await page.locator(".native-center-guide").count(), 0);
+  await guide.check();
+  assert.equal(await color("1:2"), "Unassigned");
+  assert.match(await slot("1:2").getAttribute("aria-label"), /First-Row Marker/);
+
+  await page.getByRole("textbox", { name: "Swatch hex color" }).fill("invalid");
+  await page.getByRole("button", { name: "Add Swatch" }).click();
+  assert.equal(await page.getByRole("alert").textContent(), "Use #RGB or #RRGGBB.");
+  for (const hex of ["#abc", "#b25", "#194"]) {
+    await page.getByRole("textbox", { name: "Swatch hex color" }).fill(hex);
+    await page.getByRole("button", { name: "Add Swatch" }).click();
+  }
+  const swatch = page.getByRole("combobox", { name: "Paint Swatch" });
+  await swatch.selectOption("A");
+  await page.getByRole("button", { name: "Fill all" }).click();
+  assert.equal(await color("38:95"), "Bead Letter A");
+  assert.match(await slot("35:35").getAttribute("aria-label"), /Skipped Stitch/);
+  await slot("35:35").click();
+  assert.equal(await color("35:35"), null);
+
+  await swatch.selectOption("B");
+  await slot("1:1").click();
+  await page.keyboard.press("ArrowRight");
+  assert.ok(await isFocused(slot("1:2")));
+  await page.keyboard.press("Space");
+  for (const id of ["1:96", "2:1", "1:5"]) await slot(id).click();
+  await page.getByRole("combobox", { name: "Indicator Bead Swatch" }).selectOption("B");
+  assert.equal(await color("35:34"), "Bead Letter B");
+  assert.equal(await color("38:37"), "Bead Letter B");
+
+  const offset = page.getByRole("slider", { name: "Seam Offset" });
+  await offset.focus();
+  await offset.press("ArrowRight");
+  await offset.press("ArrowRight");
+  const firstRowOrder = () => page.locator('[data-position-id^="1:"]').evaluateAll((positions) =>
+    positions.map((position) => position.dataset.positionId));
+  assert.deepEqual((await firstRowOrder()).slice(-3), ["1:96", "1:1", "1:2"]);
+  assert.equal(await color("1:2"), "Bead Letter B");
+  const x = (id) => slot(id).evaluate((node) => node.getBoundingClientRect().x);
+  assert.ok(Math.abs(await x("1:1") - await x("2:1")) < Math.abs(await x("1:1") - await x("2:2")));
+  await slot("1:1").focus();
+  await page.keyboard.press("ArrowDown");
+  assert.ok(await isFocused(slot("2:1")));
+
+  await swatch.selectOption("C");
+  await page.getByRole("button", { name: "Fill connected area" }).click();
+  await slot("1:96").click();
+  for (const id of ["1:1", "1:2", "1:96", "2:1"]) assert.equal(await color(id), "Bead Letter C");
+  assert.equal(await color("1:5"), "Bead Letter B");
+  await page.getByRole("button", { name: "Paint bead" }).click();
+  await slot("35:34").click();
+  assert.match(await slot("35:34").getAttribute("aria-label"), /Indicator Bead/);
+  assert.equal(await color("38:37"), "Bead Letter C");
+
+  await page.getByRole("button", { name: "Create another Pattern" }).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.ok(await isFocused(page.getByRole("button", { name: "Create another Pattern" })));
+  assert.equal(await color("1:2"), "Bead Letter C");
+
+  await importWorkspace.click();
+  assert.equal(await source.inputValue(), imported);
+  await source.fill(imported.replace("2A 2A", "3A 2A"));
+  await page.getByRole("button", { name: "Re-import Pattern", exact: true }).click();
+  await page.getByRole("button", { name: /Crochet Row 1, Bead Group 1, \(3\)A/ }).waitFor();
+  await native.click();
+  assert.equal(await color("1:2"), "Bead Letter C");
+  assert.equal(await offset.inputValue(), "2");
+  assert.equal(await slot("1:2").evaluate((node) => getComputedStyle(node, "::before").backgroundColor), "rgb(17, 153, 68)");
+  await swatch.selectOption("A");
+  await page.getByRole("button", { name: "Fill all" }).click();
+  assert.equal(await color("1:2"), "Bead Letter A");
+  assert.equal(await color("38:37"), "Bead Letter A");
+
+  await page.getByRole("button", { name: "Create another Pattern" }).click();
+  await name.fill("Fresh Pattern");
+  await create.click();
+  await page.getByRole("heading", { name: "Fresh Pattern" }).waitFor();
+  assert.equal(await color("1:2"), "Unassigned");
+  assert.equal(await offset.inputValue(), "0");
+  assert.ok(await swatch.isDisabled());
+
+  await page.reload();
+  assert.equal(await source.inputValue(), imported.replace("2A 2A", "3A 2A"));
+  await page.getByRole("button", { name: /Crochet Row 1, Bead Group 1, \(3\)A/ }).waitFor();
+});
+
+async function openNativePainting(t, viewport = { width: 1920, height: 1080 }) {
+  const page = await browser.newPage({ viewport });
+  t.after(() => page.close());
+  page.setDefaultTimeout(4000);
+  await page.goto(url);
+  await page.getByRole("button", { name: "Native Pattern editor", exact: true }).click();
+  await page.getByLabel("Pattern name").fill("Canvas test");
+  await page.getByRole("button", { name: "Create Pattern", exact: true }).click();
+  for (const hex of ["#abc", "#b25"]) {
+    await page.getByRole("textbox", { name: "Swatch hex color" }).fill(hex);
+    await page.getByRole("button", { name: "Add Swatch" }).click();
+  }
+  return page;
+}
+
+const nativeSlot = (page, id) => page.locator('[data-position-id="' + id + '"]');
+const nativeColor = (page, id) => nativeSlot(page, id).getAttribute("aria-description");
+const waitForNativePaint = (page, id) =>
+  page.locator('[data-position-id="' + id + '"][aria-description="Bead Letter B"]').waitFor({ state: "attached" });
+
+async function beadCenter(page, id) {
+  const { x, y, width, height } = await nativeSlot(page, id).boundingBox();
+  return [x + width / 2, y + height / 2];
+}
+
+test("native canvas fits the Pattern at smaller cell sizes and retains accurate hit targets after resizing", async (t) => {
+  const page = await openNativePainting(t);
+  const region = page.getByRole("region", { name: "Design canvas" });
+  const size = page.getByRole("combobox", { name: "Cell size" });
+  const fits = () => region.evaluate((node) => node.scrollWidth <= node.clientWidth);
+  assert.ok(await fits(), "Standard fits on a wide desktop");
+  await size.selectOption({ label: "Small" });
+  assert.ok(await fits(), "Small fits on a wide desktop");
+  await size.selectOption({ label: "Large" });
+  assert.equal(await fits(), false);
+
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await size.selectOption({ label: "Standard" });
+  assert.ok(await fits(), "Standard can shrink to fit a common desktop viewport");
+  await page.setViewportSize({ width: 850, height: 900 });
+  await size.selectOption({ label: "Small" });
+  assert.equal(await fits(), false, "narrow viewports can scroll");
+  await nativeSlot(page, "35:93").scrollIntoViewIfNeeded();
+  const locked = await beadCenter(page, "35:93");
+  await page.mouse.click(...locked);
+  assert.equal(await nativeColor(page, "35:93"), null);
+  await nativeSlot(page, "35:95").click();
+  assert.equal(await nativeColor(page, "35:95"), "Bead Letter B");
+  assert.equal(await nativeColor(page, "35:94"), "Unassigned");
+
+  await nativeSlot(page, "3:2").scrollIntoViewIfNeeded();
+  const upper = await nativeSlot(page, "3:2").boundingBox();
+  const lower = await nativeSlot(page, "4:2").boundingBox();
+  assert.ok(Math.abs(upper.y + upper.height - lower.y) < 0.05, "consecutive hit areas share a row edge");
+  assert.ok(Math.abs((upper.x - lower.x) / upper.width - (2.18 + 0.49) / 3.886) < 0.01, "row stagger scales with pitch");
+  const edge = [Math.max(upper.x, lower.x) + 1, (upper.y + upper.height + lower.y) / 2];
+  const edgeSlot = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.dataset.positionId, edge);
+  assert.ok(["3:2", "4:2"].includes(edgeSlot));
+  await page.mouse.click(...edge);
+  assert.equal(await nativeColor(page, edgeSlot), "Bead Letter B");
+});
+
+test("native paint follows fast mouse strokes, commits on release, and stops on cancel", async (t) => {
+  const page = await openNativePainting(t);
+  await nativeSlot(page, "1:3").scrollIntoViewIfNeeded();
+  const start = await beadCenter(page, "1:3");
+  const end = await beadCenter(page, "1:23");
+  await page.mouse.move(...start);
+  await page.mouse.down();
+  await page.mouse.move(...end);
+  await waitForNativePaint(page, "1:12");
+  assert.equal(await nativeSlot(page, "1:12").evaluate((node) =>
+    getComputedStyle(node, "::before").backgroundColor), "rgb(187, 34, 85)");
+  await page.mouse.move(end[0], 0);
+  await page.mouse.up();
+  for (let slot = 3; slot <= 23; slot++) assert.equal(await nativeColor(page, "1:" + slot), "Bead Letter B");
+  await page.mouse.move(...await beadCenter(page, "1:24"));
+  assert.equal(await nativeColor(page, "1:24"), "Unassigned");
+  assert.equal(await nativeColor(page, "1:2"), "Unassigned");
+
+  await page.mouse.move(...await beadCenter(page, "2:4"));
+  await page.mouse.down();
+  await page.mouse.move(...await beadCenter(page, "2:12"));
+  await waitForNativePaint(page, "2:8");
+  await page.keyboard.press("Escape");
+  await page.mouse.move(...await beadCenter(page, "2:16"));
+  await page.mouse.up();
+  for (const id of ["2:4", "2:8", "2:12", "2:16"]) assert.equal(await nativeColor(page, id), "Unassigned");
+
+  await nativeSlot(page, "3:4").evaluate((node) => {
+    node.addEventListener("pointerdown", (event) => { node.dataset.testPointerId = event.pointerId; }, { once: true });
+  });
+  await page.mouse.move(...await beadCenter(page, "3:4"));
+  await page.mouse.down();
+  await page.mouse.move(...await beadCenter(page, "3:12"));
+  await waitForNativePaint(page, "3:8");
+  await nativeSlot(page, "3:4").evaluate((node) => {
+    node.closest(".native-canvas").releasePointerCapture(Number(node.dataset.testPointerId));
+  });
+  await page.mouse.move(...await beadCenter(page, "3:16"));
+  await page.mouse.up();
+  for (const id of ["3:4", "3:8", "3:12", "3:16"]) assert.equal(await nativeColor(page, id), "Unassigned");
+
+  await page.setViewportSize({ width: 1000, height: 900 });
+  const offset = page.getByRole("slider", { name: "Seam Offset" });
+  await offset.press("ArrowRight");
+  await offset.press("ArrowRight");
+  await page.getByRole("region", { name: "Design canvas" }).evaluate((node) => { node.scrollLeft = 140; });
+  const taperStart = nativeSlot(page, "35:33");
+  await taperStart.scrollIntoViewIfNeeded();
+  await page.mouse.move(...await beadCenter(page, "35:33"));
+  await page.mouse.down();
+  await page.mouse.move(...await beadCenter(page, "35:37"));
+  await page.mouse.up();
+  assert.equal(await nativeColor(page, "35:33"), "Bead Letter B");
+  assert.equal(await nativeColor(page, "35:35"), null);
+  assert.equal(await nativeColor(page, "35:37"), "Bead Letter B");
+  assert.equal(await nativeColor(page, "38:95"), "Bead Letter B");
+  assert.equal(await nativeColor(page, "35:38"), "Unassigned");
+
+  await page.getByRole("button", { name: "Fill connected area" }).click();
+  await nativeSlot(page, "1:28").scrollIntoViewIfNeeded();
+  await page.mouse.move(...await beadCenter(page, "1:28"));
+  await page.mouse.down();
+  await page.mouse.move(...await beadCenter(page, "1:32"));
+  await page.mouse.up();
+  assert.equal(await nativeColor(page, "1:28"), "Unassigned");
+  assert.equal(await nativeColor(page, "1:32"), "Unassigned");
+  await nativeSlot(page, "1:28").click();
+  assert.equal(await nativeColor(page, "1:32"), "Bead Letter B");
+});
+
+test("a native paint stroke commits its final segment before the queued preview frame", async (t) => {
+  const page = await openNativePainting(t);
+  const first = nativeSlot(page, "1:3");
+  await first.scrollIntoViewIfNeeded();
+  await first.evaluate((node) => {
+    node.addEventListener("pointerdown", (event) => { node.dataset.testPointerId = event.pointerId; }, { once: true });
+  });
+  await page.mouse.move(...await beadCenter(page, "1:3"));
+  await page.mouse.down();
+  await first.evaluate((node) => {
+    const canvas = node.closest(".native-canvas");
+    for (const [type, id, buttons] of [["pointermove", "1:11", 1], ["pointerup", "1:18", 0]]) {
+      const { x, y, width, height } = canvas.querySelector('[data-position-id="' + id + '"]').getBoundingClientRect();
+      canvas.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, pointerType: "mouse", pointerId: Number(node.dataset.testPointerId),
+        clientX: x + width / 2, clientY: y + height / 2, buttons,
+      }));
+    }
+  });
+  await page.mouse.up();
+  await waitForNativePaint(page, "1:18");
+  for (let slot = 3; slot <= 18; slot++) assert.equal(await nativeColor(page, "1:" + slot), "Bead Letter B");
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await nativeColor(page, "1:18"), "Bead Letter B");
+  assert.equal(await nativeColor(page, "1:19"), "Unassigned");
+});

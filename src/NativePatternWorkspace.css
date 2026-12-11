@@ -1,0 +1,218 @@
+.native-workspace {
+  margin-inline: auto;
+}
+
+.native-creation {
+  max-width: 34rem;
+  margin-inline: auto;
+}
+
+.native-creation input {
+  display: block;
+  width: 100%;
+  max-width: 25rem;
+  margin-top: 0.35rem;
+}
+
+.native-workspace input[type="text"],
+.native-workspace select {
+  padding: 0.4rem 0.5rem;
+  border: 1px solid #80958a;
+  border-radius: 0.375rem;
+  color: inherit;
+  background: #fbfdfa;
+  font: inherit;
+}
+
+.native-header,
+.native-tool-row,
+.native-swatch-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.native-header {
+  justify-content: space-between;
+  margin-bottom: 0.85rem;
+}
+
+.native-header h2 {
+  margin-bottom: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.native-header p {
+  margin: 0.25rem 0;
+}
+
+.native-editor .native-header button,
+.native-editor .native-tools button {
+  margin: 0;
+  padding: 0.45rem 0.7rem;
+}
+
+.native-editor .native-tools button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.native-editor .native-tools button[aria-pressed="true"] {
+  background: #176551;
+  color: #fff;
+}
+
+.native-tools {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.native-tools p {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.native-swatch-form input {
+  width: 9rem;
+}
+
+.native-tool-row label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.native-tool-row .swatch-sample {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.native-view-controls {
+  padding-top: 0.65rem;
+  border-top: 1px solid #d5ded7;
+}
+
+.native-editor .native-canvas-status {
+  margin-top: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.native-canvas-scroll {
+  container-type: inline-size;
+  max-height: 66vh;
+  overflow: auto;
+  border: 1px solid #a9bdb3;
+  border-radius: 0.375rem;
+  background: #f7faf8;
+}
+
+.native-canvas {
+  --row-gutter: 2.6rem;
+  --bead-pitch: clamp(12px, (100cqw - var(--row-gutter) - 1px) / (var(--slots-across) + 3), 14px);
+  position: relative;
+  width: calc(var(--row-gutter) + (var(--slots-across) + 3) * var(--bead-pitch));
+  padding-block: 0.55rem;
+  user-select: none;
+}
+
+.native-canvas[data-cell-size="small"] {
+  --bead-pitch: 10px;
+}
+
+.native-canvas[data-cell-size="large"] {
+  --bead-pitch: 22px;
+}
+
+.native-canvas[data-cell-size="extra-large"] {
+  --bead-pitch: 30px;
+}
+
+.native-design-row {
+  display: flex;
+  align-items: center;
+  height: calc(1.189 * var(--bead-pitch));
+}
+
+.native-row-number {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  flex: 0 0 var(--row-gutter);
+  padding-right: 0.55rem;
+  background: #f7faf8;
+  color: #465b54;
+  text-align: right;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.native-design-slots {
+  display: grid;
+  grid-auto-columns: var(--bead-pitch);
+  margin-left: calc((1.6 + var(--row-stagger)) * var(--bead-pitch));
+}
+
+.native-center-guide {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  left: calc(var(--row-gutter) + (1.6 + var(--slots-across) / 2) * var(--bead-pitch));
+  border-left: 1px dashed #176551;
+  pointer-events: none;
+}
+
+.native-editor .native-slot,
+.native-editor .native-slot:hover {
+  position: relative;
+  width: var(--bead-pitch);
+  height: calc(1.189 * var(--bead-pitch));
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* Fill the full cell for hit testing while keeping the visible bead rounded. */
+.native-slot::before {
+  content: "";
+  position: absolute;
+  inset: calc(0.0095 * var(--bead-pitch)) 0;
+  border: 1px solid #a9bdb3;
+  border-radius: 0.22rem;
+  pointer-events: none;
+}
+
+.native-bead::before {
+  background: var(--bead-fill);
+}
+
+.native-editor .native-bead:focus-visible {
+  outline: none;
+}
+
+.native-bead:hover::before,
+.native-bead:focus-visible::before {
+  outline: 2px solid #0d6c56;
+  outline-offset: -1px;
+}
+
+.native-unassigned::before {
+  background-image: radial-gradient(circle, #80958a 1px, transparent 1.5px);
+}
+
+.native-indicator::before {
+  border: 2px double #233c34;
+}
+
+.native-marker::before {
+  border: 2px solid #0d6c56;
+}
+
+.native-skipped::before {
+  border-color: transparent;
+  background: repeating-linear-gradient(135deg, transparent 0 3px, #e1e9e4 3px 4px);
+}
