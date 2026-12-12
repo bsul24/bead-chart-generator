@@ -5,6 +5,24 @@ import { getSwatch } from "./swatches";
 
 export const nativeBeadLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
+const linkedColorByGeometry = new WeakMap<NativePatternGeometry, ReadonlyMap<PositionId, DesignSlot>>();
+
+export function getLinkedColorPositions(geometry: NativePatternGeometry): ReadonlyMap<PositionId, DesignSlot> {
+  const cached = linkedColorByGeometry.get(geometry);
+  if (cached) return cached;
+  const linked = new Map<PositionId, DesignSlot>();
+  const finalRow = geometry.designRows.at(-1);
+  for (const row of geometry.designRows) {
+    for (const slot of row.slots) {
+      if (slot.role === "indicator-bead" || (row === finalRow && slot.role === "bead")) {
+        linked.set(slot.id, slot);
+      }
+    }
+  }
+  linkedColorByGeometry.set(geometry, linked);
+  return linked;
+}
+
 export function createPilotPattern(name: string): NativePattern {
   return { name: name.trim(), geometry: pilotPatternGeometry, swatches: {}, paint: {}, showFirstRowMarker: true };
 }
@@ -15,14 +33,21 @@ export function setNativeSwatch(pattern: NativePattern, letter: string, input: s
   return { ...pattern, swatches: { ...pattern.swatches, [letter]: fill } };
 }
 
-export function setIndicatorBeadSwatch(pattern: NativePattern, letter: string): NativePattern {
-  if (!Object.hasOwn(pattern.swatches, letter) || pattern.indicatorBeadLetter === letter) return pattern;
-  return { ...pattern, indicatorBeadLetter: letter };
+export function setLinkedColorSwatch(pattern: NativePattern, letter: string): NativePattern {
+  return applyNativePaint(pattern, [], letter, true);
 }
 
 export function getPositionBeadLetter(pattern: NativePattern, slot: DesignSlot): string | undefined {
   if (slot.role === "skipped-stitch") return undefined;
   return slot.role === "indicator-bead" ? pattern.indicatorBeadLetter : pattern.paint[slot.id];
+}
+
+export function getLinkedColor(pattern: NativePattern) {
+  const slots = getLinkedColorPositions(pattern.geometry);
+  const first = slots.values().next().value;
+  const letter = first && getPositionBeadLetter(pattern, first);
+  const mixed = [...slots.values()].some((slot) => getPositionBeadLetter(pattern, slot) !== letter);
+  return { letter, mixed };
 }
 
 function findPosition(geometry: NativePatternGeometry, id: PositionId) {
@@ -35,16 +60,27 @@ export function paintNativePosition(pattern: NativePattern, id: PositionId, lett
 }
 
 export function paintNativePositions(pattern: NativePattern, ids: Iterable<PositionId>, letter: string): NativePattern {
+  return applyNativePaint(pattern, ids, letter);
+}
+
+function applyNativePaint(pattern: NativePattern, ids: Iterable<PositionId>, letter: string, paintLinked = false): NativePattern {
   if (!Object.hasOwn(pattern.swatches, letter)) return pattern;
+  const linked = getLinkedColorPositions(pattern.geometry);
   let paint: Partial<Record<PositionId, string>> | undefined;
   let indicatorBeadLetter = pattern.indicatorBeadLetter;
+  function assign(id: PositionId) {
+    if (pattern.paint[id] === letter) return;
+    paint ??= { ...pattern.paint };
+    paint[id] = letter;
+  }
   for (const id of ids) {
-    const slot = findPosition(pattern.geometry, id);
-    if (slot?.role === "indicator-bead") {
-      indicatorBeadLetter = letter;
-    } else if (slot?.role === "bead" && pattern.paint[id] !== letter) {
-      paint ??= { ...pattern.paint };
-      paint[id] = letter;
+    if (linked.has(id)) paintLinked = true;
+    else if (findPosition(pattern.geometry, id)?.role === "bead") assign(id);
+  }
+  if (paintLinked) {
+    for (const slot of linked.values()) {
+      if (slot.role === "indicator-bead") indicatorBeadLetter = letter;
+      else assign(slot.id);
     }
   }
   if (!paint && indicatorBeadLetter === pattern.indicatorBeadLetter) return pattern;
@@ -79,8 +115,10 @@ export function getNativeStringingQuantities(pattern: NativePattern) {
 }
 
 export function fillConnectedArea(pattern: NativePattern, id: PositionId, letter: string): NativePattern {
+  if (!Object.hasOwn(pattern.swatches, letter)) return pattern;
+  if (getLinkedColorPositions(pattern.geometry).has(id)) return setLinkedColorSwatch(pattern, letter);
   const previous = pattern.paint[id];
-  if (findPosition(pattern.geometry, id)?.role !== "bead" || !Object.hasOwn(pattern.swatches, letter) || previous === letter) return pattern;
+  if (findPosition(pattern.geometry, id)?.role !== "bead" || previous === letter) return pattern;
 
   const terminalId = pattern.geometry.terminalPlacement?.id;
   const neighbors = new Map<PositionId, Set<PositionId>>();
@@ -131,14 +169,14 @@ export function fillConnectedArea(pattern: NativePattern, id: PositionId, letter
     connectRuns(regular[index], regular[index], wrapAdvance, staggeredContact);
   }
 
-  const paint: Partial<Record<PositionId, string>> = { ...pattern.paint, [id]: letter };
+  const visited = new Set([id]);
   const pending = [id];
   for (const position of pending) {
     for (const neighbor of neighbors.get(position) ?? []) {
-      if (paint[neighbor] === letter) continue;
-      paint[neighbor] = letter;
+      if (visited.has(neighbor)) continue;
+      visited.add(neighbor);
       pending.push(neighbor);
     }
   }
-  return { ...pattern, paint };
+  return paintNativePositions(pattern, visited, letter);
 }

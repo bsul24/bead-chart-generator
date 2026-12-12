@@ -26,7 +26,7 @@ The canonical group of positions for one **Crochet Row**, including any **Spiral
 One extra bead in every third **Design Row**, starting with Row 1, to keep the motif aligned as the work spirals.
 
 **Terminal Bead**
-The last strung bead of the native pilot, owned by Design Row 38 with its own placement and **Swatch**. Its unshifted position is one lattice band below the regular bottom edge.
+The last strung bead of the native pilot, owned by Design Row 38 with explicit placement one lattice band below the regular bottom edge in the unshifted view. It is an ordinary bead in the **Linked Color Group**.
 
 **Unassigned Bead Position**
 A paintable position in a **Design Row** that has no bead color assigned.
@@ -83,7 +83,10 @@ The designer's preferred **Chart Layout Settings**, rows per **Stringing Section
 A full-pattern view with one cell per bead and blank cells showing skipped stitch positions where needed.
 
 **Indicator Bead**
-A bead position beside a **Skipped Stitch** that helps cue a decrease. Its color can be assigned or changed independently of its role.
+A bead position beside a **Skipped Stitch** that helps cue a decrease. Its structural role survives Swatch changes. In a native Pattern it belongs to the **Linked Color Group**.
+
+**Linked Color Group**
+All structural **Indicator Beads** and all physical beads in the final **Design Row**, counted once per position. A linked color edit applies one **Swatch** to the entire group. Earlier saved **Patterns** may retain mixed assignments until the designer applies a linked edit.
 
 **Indicator Bead Group**
 A **Bead Group** in an imported **Stringing Chart** labeled `(2)IB` or `(6)IB` when its letter matches the Pattern’s designated indicator bead letter. The group retains its fill color.

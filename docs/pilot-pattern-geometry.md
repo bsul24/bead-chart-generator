@@ -35,7 +35,7 @@ The [fixture tests](../src/lib/pilot-pattern-geometry.test.ts) check the exact S
 | --- | --- |
 | Reference observation | Two follow-up Stringer PDFs emit 71 Row 38 beads and 3,563 ordered beads. The Editor, Visual Preview, and Shopping List account for the extra bead. In the red experiment, the Editor and Shopping List show 108 red beads and the instructions account for 107. The extra center lies below the default bottom edge, moves with the spiral wrap, and changes color with the bottom boundary in the observed palette change. |
 | Karli-confirmed crochet requirement | She strings the extra physical bead at the end of Row 38. Row 38 has 72 physical beads, and the native pilot has 3,564. |
-| Native product decision | Preserve the bead as a separate, independently paintable position with its own Swatch and explicit placement. Keep one modeled end contact with `38:95` at every Seam Offset. |
+| Native product decision | Preserve a separate Position ID, explicit placement, and the modeled end contact with `38:95` at every Seam Offset. #57 supersedes #51’s independent terminal painting decision with linked coloring. |
 | Open reference and physical questions | The palette change leaves independent editing in Bead-n-String unverified. Screen adjacency to `38:1` and `37:1` at offset 2 leaves physical contact with those beads unverified. |
 
 The short-fixture experiment originally left the glyph’s identity open. The #51 follow-up resolved the omission for the full pilot. Keep private captures and designer exports in the ignored local `docs/examples/` directory. Use synthetic fixtures to pin placement, paint, traversal and contact behavior. [Earlier finding](prototypes/native-authoring-geometry.md#earlier-reference-checks) · [Issue #51](https://github.com/bsul24/bead-chart-generator/issues/51) · [Domain regressions](../src/lib/native-pattern.test.ts) · [Browser regressions](../tests/outline-editor.browser.mjs)
@@ -46,11 +46,11 @@ The short-fixture experiment originally left the glyph’s identity open. The #5
 | --- | --- |
 | Identity and ownership | Append `38:96` to the ordered slots of Design Row 38. Keep all existing IDs and the First-Row Marker at `1:2`. The corrected geometry contains 3,624 positions across 38 Design Rows. |
 | Placement | Version 2 saves `terminalPlacement: { id: "38:96", latticeRow: 39, latticeSlot: 95 }`. The unshifted center is approximately 0.29 horizontal pitch right and one row pitch below `38:95`. The editor projects it with the regular lattice and includes its center in the bounds. The regular Row 38 run has 95 slots. |
-| Structural role and color | The terminal is an ordinary paintable bead. Slot `38:95` borders the last Skipped Stitch and retains its Indicator Bead role. Native Patterns store the terminal’s Swatch by its own ID, independently of any boundary bead. Blank Patterns and upgraded copies start with an unassigned terminal. |
+| Structural role and color | The terminal is an ordinary paintable bead. Slot `38:95` borders the last Skipped Stitch and retains its Indicator Bead role. Native Patterns store the terminal’s Swatch by its own ID. Linked color edits include it with the rest of the group. Blank Patterns and upgraded copies start with an unassigned terminal. |
 | Traversal | Emit `38:96` once, after `38:95`, as physical bead 72 of Row 38 and position 3,564 in Stringing Order. It is the first bead worked in Crochet Order for the final pre-strung batch under the existing reversal rule. |
 | Artwork and quantities | The normalized coordinates, canonical Stringing Rows and Stringing Quantities are available from the same saved design. #45 uses them for the Visual Preview and Stringing Charts. An unassigned terminal is visible in the editor, and final native export requires its Swatch under ADR 0002. |
 
-The right corner has four unique Indicator Beads at Slots 80, 85, 90 and 95. The left corner has four at Slots 32, 37, 42 and 47. The terminal can share their Swatch while retaining its ordinary role. In #45, confirm whether the candidate `(4)IB` per corner communicates the shared-bead decreases in Crochet Order and whether the terminal needs its own Worksheet cue or group boundary. [Artwork handoff](prototypes/canva-artwork.md#handoff-to-45)
+The right corner has four unique Indicator Beads at Slots 80, 85, 90 and 95. The left corner has four at Slots 32, 37, 42 and 47. The terminal and the other ordinary final-row beads share the Swatch after a linked edit and retain their ordinary role. In #45, confirm whether the candidate `(4)IB` per corner communicates the shared-bead decreases in Crochet Order and whether the terminal needs its own Worksheet cue or group boundary. [Artwork handoff](prototypes/canva-artwork.md#handoff-to-45)
 
 ## Seam Offset and connected fill
 
@@ -60,9 +60,19 @@ The view projects each position once and keeps its canonical ID through painting
 
 Connected fill uses contacts from the normalized lattice and the join between regular lattice edges. For the join, the wrap translation moves the regular lattice one band down and one circumference plus the wrapped stagger to the right. This calculation precedes any display spacing adjustment for alternate compensation phases. Fill follows `1:96` to `2:95` and reaches `2:1` through contacts such as `1:1`. [Fill and Stringing Quantities](../src/lib/native-pattern.ts) · [Structure and view decision](adr/0001-separate-crochet-structure-from-color-and-view.md)
 
-The Terminal Bead’s modeled end contact at `38:95` immediately precedes it in Stringing Order and has an Indicator Bead role that stops connected fill. The repeating seam contact rule applies to the regular lattice.
+The Terminal Bead’s modeled end contact at `38:95` immediately precedes it in Stringing Order. An ordinary connected fill stops at structural Indicator Beads and Skipped Stitches. When it reaches an ordinary final-row bead, the edit includes the full linked group. A fill seeded on a linked member applies just the linked edit. Only the original region’s matching-color spatial contacts extend the flood.
 
 For #44, resolve screen targets to canonical IDs with the projected coordinate map and validate all destinations before changing paint. Use the canonical contact rules when testing connectivity, including at the Terminal Bead. [Projection](../src/lib/native-pattern-projection.ts) · [Browser regressions](../tests/outline-editor.browser.mjs)
+
+## Linked coloring
+
+Karli confirmed that one linked color covers all structural Indicator Beads and all physical beads in the final Design Row, including the Terminal Bead. The corrected pilot has 108 distinct members: 44 structural Indicator Beads and 72 final-row beads with an overlap of eight. Membership uses canonical roles and final-row ownership at every Seam Offset. New Patterns begin with the group unassigned. [Issue #57](https://github.com/bsul24/bead-chart-generator/issues/57)
+
+V1 and V2 retain their per-position ordinary paint and shared structural Indicator Bead assignment. Opening, restoring, or creating an upgraded copy can show mixed colors or a mixture of assigned and unassigned members. The editor identifies the mixed group and lets the designer normalize it using a linked edit. The saved revision retains the authored colors until the designer saves the edit.
+
+For #44, record the complete linked edit in the same history action as the triggering stroke or fill. Undo must restore the exact prior assignments, including mixed legacy assignments. Keep linked positions fixed during motif movement. Reject selections or placements that would move linked beads or overwrite their colors, including vacated-position background restoration. Validate the whole move before committing it. [Motif movement](https://github.com/bsul24/bead-chart-generator/issues/44)
+
+For #45, derive IB grouping and notation from structural roles and read colors from the saved revision. Ordinary final-row beads keep their role and each physical bead counts once. A saved mixed final row remains a valid authored layout. [Native artwork](https://github.com/bsul24/bead-chart-generator/issues/45)
 
 ## Persistence and rollout
 
@@ -83,7 +93,7 @@ The automated projection sweep covers cuts 0–95 and checks 3,624 distinct cent
 
 Bill and Karli manually accepted the corrected pilot geometry and the optimized Seam Offset interaction. The wrapped run moves down a display band, the artificial interior gaps are gone, and the canvas updates continuously while dragging. The final slider position matches the displayed bead positions and their hit targets.
 
-The corrected pilot strings the independently paintable Terminal Bead `38:96` once at the end of Row 38, bringing the Pattern to 3,564 physical beads. Version 1 Patterns and backups still open as saved. An eligible pilot can be upgraded as a separate version 2 copy, with the terminal unassigned and the original preserved.
+The corrected pilot strings the Terminal Bead `38:96` once at the end of Row 38, bringing the Pattern to 3,564 physical beads. Version 1 Patterns and backups still open as saved. An eligible pilot can be upgraded as a separate version 2 copy, with the terminal unassigned and the original preserved.
 
 At #51 acceptance, `npm run verify` passed 159 unit tests and 45 Chromium browser tests, plus lint, the production build, and the glyph check. In the #51 profiling run, two full slider sweeps per build on the 95 × 38 Pattern rendered all 94 offset changes. The p95 frame interval fell from 350–383 ms to 50 ms in development and from 233 ms to 33 ms in production. Some headless production frames still exceeded a 60 Hz frame budget. Use the [reusable benchmark](interaction-benchmark.md) for future same-machine comparisons.
 
@@ -115,3 +125,18 @@ Two benchmark passes before and two after ran on the same Ubuntu 24.04 WSL2 mach
 Development drag inputs took longer to complete in some post-change runs, with individual p95 and maximum frame intervals within 0.1 ms of baseline. Development Seam Offset p95 ranged from 50.0–66.7 ms before and 50.1–66.6 ms after. Production Seam Offset p95 was 33.4 ms in every run, with one longer maximum interval after the change. Animation callback intervals measure browser scheduling and input pacing.
 
 Every paint stroke delivered 45 moves and committed all 91 expected positions. Every slider sweep delivered 94 moves, ended at cut 94, kept the expected wrapped geometry and seeded paint, and passed all three pointer-hit checks.
+
+## Issue #57 implementation checkpoint
+
+Base SHA `bbe0022de2aa710fe42e96a2ef217ff878c18c06`. The working tree was clean before implementation. [Approved linked coloring and legacy exception](https://github.com/bsul24/bead-chart-generator/issues/57) · [Earlier terminal decision superseded for paint](#terminal-bead-evidence).
+
+| Event | Transition and visible result |
+| --- | --- |
+| Begin or extend a paint stroke | Capture the active Swatch and track canonical hits. Any linked hit previews the selected Swatch on the full group. The saved revision and committed assignments stay intact. |
+| Release a stroke | Sample the final segment and commit all its hits and the full linked group in one edit. Clear the preview and pointer capture. |
+| Cancel, lose capture or focus, change canvas geometry, or leave the editor | Clear the pending stroke and preview. The committed assignments become visible again, and another stroke can start. |
+| Activate a bead by keyboard or touch, or choose the Indicator Bead Swatch | Commit one edit. A linked target or the Swatch control recolors the full group. |
+| Fill | A connected fill seeded on a linked bead recolors the group. A fill seeded elsewhere follows the existing matching-color spatial region and expands to the whole group if it reaches an ordinary final-row bead. Remote linked members do not extend the flood. Fill all colors every physical bead. Invalid targets and Swatches leave the Pattern intact. |
+| Open or restore mixed assignments | Display the authored colors and identify the mixed group. A deliberate linked edit makes it uniform in the editor. Saving replaces the saved revision through the existing save flow. Closing or reopening without saving leaves the saved colors intact. |
+
+The uncommitted diff covers the domain edit, editor preview, regression tests, benchmark, and documentation. The focused domain test reproduced the partial Terminal Bead edit on the base. Standards and scope review findings are resolved. `npm run verify` passed 160 unit tests, 47 Chromium tests, lint, build, and the glyph check. Both before-and-after comparisons passed all correctness checks in both build modes, and the final focused Chromium drag test passed. The remaining check is Karli’s acceptance in the editor. [Benchmark results](interaction-benchmark.md#issue-57-linked-color-comparison) · [History guidance in #44](https://github.com/bsul24/bead-chart-generator/issues/44) · [Artwork guidance in #45](https://github.com/bsul24/bead-chart-generator/issues/45)

@@ -4,11 +4,13 @@ import {
   createPilotPattern,
   fillConnectedArea,
   fillNativePattern,
+  getLinkedColor,
+  getLinkedColorPositions,
   getPositionBeadLetter,
   nativeBeadLetters,
   paintNativePosition,
   paintNativePositions,
-  setIndicatorBeadSwatch,
+  setLinkedColorSwatch,
   setNativeSwatch,
 } from "./lib/native-pattern";
 import { downloadBlob, getPatternFileSlug } from "./lib/file-download";
@@ -39,17 +41,12 @@ type PaintStroke = {
   spacing: number;
   last: { x: number; y: number };
   visited: Set<PositionId>;
-  indicator: boolean;
+  linked: boolean;
   grid: PaintGrid;
   frame?: number;
 };
 
-type PaintPreview = Pick<PaintStroke, "letter" | "indicator"> & { visited: ReadonlySet<PositionId> };
-
-function getPreviewLetter(pattern: NativePattern, preview: PaintPreview | undefined, slot: DesignSlot) {
-  const painted = slot.role === "indicator-bead" ? preview?.indicator : preview?.visited.has(slot.id);
-  return painted ? preview?.letter : getPositionBeadLetter(pattern, slot);
-}
+type PaintPreview = Pick<PaintStroke, "letter" | "linked"> & { visited: ReadonlySet<PositionId> };
 
 type EditorSession = { id: number; pattern: NativePattern; saved?: SavedNativePattern };
 
@@ -392,8 +389,10 @@ function NativePatternEditor({ pattern, setPattern, actions }: {
   const [cellSize, setCellSize] = useState("standard");
   const stroke = useRef<PaintStroke | null>(null);
   const [strokePreview, setStrokePreview] = useState<PaintPreview>();
-  const displayedIndicator = strokePreview?.indicator ? strokePreview.letter : pattern.indicatorBeadLetter;
   const { geometry } = pattern;
+  const linkedColorPositions = getLinkedColorPositions(geometry);
+  const linkedColor = useMemo(() => getLinkedColor(pattern), [pattern]);
+  const displayedLinkedColor = strokePreview?.linked ? strokePreview.letter : linkedColor.mixed ? "mixed" : linkedColor.letter;
   const { bands, minX, maxX } = useMemo(() => projectNativeDesign(geometry, seamOffset), [geometry, seamOffset]);
   const [focusedId, setFocusedId] = useState(() =>
     geometry.designRows[0].slots.find(({ role }) => role !== "skipped-stitch")?.id ?? geometry.firstRowMarkerId,
@@ -415,16 +414,19 @@ function NativePatternEditor({ pattern, setPattern, actions }: {
     let unassignedCount = 0;
     for (const { rowNumber, slots } of geometry.designRows) {
       for (const slot of slots) {
-        const letter = getPreviewLetter(pattern, strokePreview, slot);
+        const committedLetter = getPositionBeadLetter(pattern, slot);
+        const painted = strokePreview && (strokePreview.visited.has(slot.id) ||
+          (strokePreview.linked && linkedColorPositions.has(slot.id)));
+        const letter = painted ? strokePreview.letter : committedLetter;
         const focused = slot.id === focusedId;
-        slotElements.set(slot.id, focused || letter !== getPositionBeadLetter(pattern, slot)
+        slotElements.set(slot.id, focused || letter !== committedLetter
           ? renderNativeSlot(pattern, slot, rowNumber, letter, focused)
           : committedSlots.get(slot.id));
         if (slot.role !== "skipped-stitch" && !letter) unassignedCount++;
       }
     }
     return { slotElements, unassignedCount };
-  }, [committedSlots, focusedId, geometry, pattern, strokePreview]);
+  }, [committedSlots, focusedId, geometry, linkedColorPositions, pattern, strokePreview]);
   const canvas = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const letters = Object.keys(pattern.swatches);
@@ -480,10 +482,19 @@ function NativePatternEditor({ pattern, setPattern, actions }: {
     current.frame = requestAnimationFrame(() => {
       if (stroke.current !== current) return;
       current.frame = undefined;
-      const { letter, visited, indicator } = current;
+      const { letter, visited, linked } = current;
       // Render the preview before the browser paints this frame.
-      flushSync(() => setStrokePreview({ letter, visited: new Set(visited), indicator }));
+      flushSync(() => setStrokePreview({ letter, visited: new Set(visited), linked }));
     });
+  }
+
+  function visitPaintPosition(current: PaintStroke, id: PositionId) {
+    if (linkedColorPositions.has(id)) {
+      // One linked hit previews and commits the entire group.
+      if (current.linked) return;
+      current.linked = true;
+    }
+    current.visited.add(id);
   }
 
   function extendStroke(event: ReactPointerEvent<HTMLDivElement>, current: PaintStroke) {
@@ -501,9 +512,7 @@ function NativePatternEditor({ pattern, setPattern, actions }: {
         const x = current.last.x + dx * step / steps;
         const y = current.last.y + dy * step / steps;
         const slot = getPaintHit(current.grid, viewport, x, y);
-        if (!slot) continue;
-        current.visited.add(slot.id);
-        if (slot.role === "indicator-bead") current.indicator = true;
+        if (slot) visitPaintPosition(current, slot.id);
       }
       current.last = { x: sample.clientX, y: sample.clientY };
     }
@@ -523,12 +532,12 @@ function NativePatternEditor({ pattern, setPattern, actions }: {
       spacing: target.getBoundingClientRect().width / 3,
       last: { x: event.clientX, y: event.clientY },
       visited: new Set<PositionId>(),
-      indicator: target.classList.contains("native-indicator"),
+      linked: false,
       grid: measurePaintGrid(event.currentTarget, bands),
     };
     stroke.current = current;
     if (target instanceof HTMLButtonElement) {
-      current.visited.add(target.dataset.positionId as PositionId);
+      visitPaintPosition(current, target.dataset.positionId as PositionId);
       scheduleStrokePreview(current);
     }
   }
@@ -656,13 +665,14 @@ function NativePatternEditor({ pattern, setPattern, actions }: {
           <label>
             Indicator Bead Swatch
             <span className="swatch-sample" aria-hidden="true"
-              style={{ backgroundColor: pattern.swatches[displayedIndicator ?? ""] ?? previewPlaceholderFill }} />
-            <select value={displayedIndicator ?? ""} disabled={!letters.length}
+              style={{ backgroundColor: pattern.swatches[displayedLinkedColor ?? ""] ?? previewPlaceholderFill }} />
+            <select value={displayedLinkedColor ?? ""} disabled={!letters.length}
               onChange={(event) => {
                 const letter = event.currentTarget.value;
-                setPattern((current) => setIndicatorBeadSwatch(current, letter));
+                setPattern((current) => setLinkedColorSwatch(current, letter));
               }}>
               <option value="" disabled>Unassigned</option>
+              {linkedColor.mixed && <option value="mixed" disabled>Mixed colors</option>}
               {letters.map((letter) => <option key={letter} value={letter}>Bead Letter {letter}</option>)}
             </select>
           </label>
@@ -678,8 +688,9 @@ function NativePatternEditor({ pattern, setPattern, actions }: {
         </div>
         <p id="native-paint-help">
           Click or drag to paint. Press Escape to cancel a stroke.
-          Painting an Indicator Bead changes the shared Swatch. Connected fill stops at Indicator Beads and Skipped Stitches.
-          Fill all applies the paint Swatch to every bead, including Indicator Beads.
+          Indicator Beads and the beads in the final Design Row share one Swatch.
+          Paint or fill any member to apply the selected Swatch to the group. Fill all colors every bead.
+          {linkedColor.mixed && " This Pattern has saved mixed colors. Choose an Indicator Bead Swatch or paint a linked bead to unify them, then save to keep the change."}
         </p>
 
         <div className="native-tool-row native-view-controls">
