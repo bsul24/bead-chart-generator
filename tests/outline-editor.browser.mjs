@@ -2602,3 +2602,204 @@ test("upgrading a version 1 pilot preserves its revision through cancellation, f
   assert.equal(await nativeColor(page, "1:4"), "Unassigned");
   assert.deepEqual(JSON.parse(await (await downloadNativeBackup(page)).contents), { ...original, pattern });
 });
+
+test("motif selection follows a multicolored seam component, toggles other motifs, and stays out of Pattern history", async (t) => {
+  const page = await openNativePainting(t);
+  const swatch = page.getByRole("combobox", { name: "Paint Swatch" });
+  await swatch.selectOption("A");
+  await nativeSlot(page, "1:2").click();
+  await page.getByRole("textbox", { name: "Swatch hex color" }).fill("#284");
+  await page.getByRole("button", { name: "Add Swatch" }).click();
+  await nativeSlot(page, "1:96").click();
+  await swatch.selectOption("B");
+  for (const id of ["1:1", "2:95", "1:3", "38:96"]) await nativeSlot(page, id).click();
+
+  const save = page.getByRole("button", { name: "Save Pattern", exact: true });
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const redo = page.getByRole("button", { name: "Redo", exact: true });
+  await save.click();
+  const saved = JSON.parse(await (await downloadNativeBackup(page)).contents);
+  await page.getByRole("checkbox", { name: "Show First-Row Marker" }).uncheck();
+  await undo.click();
+  await page.getByRole("button", { name: "Select motif", exact: true }).click();
+  const background = page.getByRole("group", { name: "Background Bead Letters" });
+  await background.getByRole("checkbox", { name: "Bead Letter A" }).check();
+  const selected = () => page.locator(".native-canvas button[aria-pressed=true]")
+    .evaluateAll((nodes) => nodes.map((node) => node.dataset.positionId).sort());
+  await nativeSlot(page, "1:1").click();
+  assert.deepEqual(await selected(), ["1:1", "1:96", "2:95"]);
+  await nativeSlot(page, "1:3").click({ modifiers: ["Shift"] });
+  assert.deepEqual(await selected(), ["1:1", "1:3", "1:96", "2:95"]);
+  await nativeSlot(page, "1:3").click({ modifiers: ["Shift"] });
+  assert.deepEqual(await selected(), ["1:1", "1:96", "2:95"]);
+
+  const slider = page.getByRole("slider", { name: "Seam Offset" });
+  const before = await beadCenter(page, "1:1");
+  await slider.press("ArrowRight");
+  await slider.press("ArrowRight");
+  assert.notDeepEqual(await beadCenter(page, "1:1"), before);
+  assert.deepEqual(await selected(), ["1:1", "1:96", "2:95"]);
+  await nativeSlot(page, "1:1").click();
+  assert.deepEqual(await selected(), ["1:1", "1:96", "2:95"]);
+  for (const id of ["1:2", "1:4", "35:35", "35:34", "38:1", "38:96"]) {
+    await nativeSlot(page, id).click({ modifiers: ["Shift"] });
+    assert.deepEqual(await selected(), ["1:1", "1:96", "2:95"]);
+  }
+
+  // With no background exclusion, the assigned bridge joins the shapes across colors.
+  await background.getByRole("checkbox", { name: "Bead Letter A" }).uncheck();
+  await nativeSlot(page, "1:96").click();
+  assert.deepEqual(await selected(), ["1:1", "1:2", "1:3", "1:96", "2:95"]);
+  assert.ok(await nativeSlot(page, "1:2").evaluate((node) => {
+    const marker = getComputedStyle(node, "::before");
+    const selection = getComputedStyle(node, "::after");
+    return node.classList.contains("native-marker") && parseFloat(selection.left) >= parseFloat(marker.borderLeftWidth);
+  }), "the selection ring leaves the First-Row Marker border visible");
+  await background.getByRole("checkbox", { name: "Bead Letter A" }).check();
+  await background.getByRole("checkbox", { name: "Bead Letter B" }).check();
+  await nativeSlot(page, "1:1").click();
+  assert.deepEqual(await selected(), []);
+  assert.ok(await save.isDisabled());
+  assert.ok(await redo.isEnabled());
+  assert.deepEqual(JSON.parse(await (await downloadNativeBackup(page)).contents), saved);
+  await redo.click();
+  assert.equal(await page.getByRole("checkbox", { name: "Show First-Row Marker" }).isChecked(), false);
+  await undo.click();
+
+  await background.getByRole("checkbox", { name: "Bead Letter B" }).uncheck();
+  await page.getByRole("button", { name: "Paint bead" }).click();
+  await nativeSlot(page, "1:2").click();
+  await page.getByRole("button", { name: "Select motif", exact: true }).click();
+  await nativeSlot(page, "1:1").click();
+  assert.deepEqual(await selected(), ["1:1", "1:2", "1:3", "1:96", "2:95"]);
+  await undo.click();
+  await nativeSlot(page, "1:1").press("Space");
+  assert.deepEqual(await selected(), ["1:1", "1:96", "2:95"]);
+
+  await openSavedNative(page, "Canvas test");
+  await page.getByRole("button", { name: "Select motif", exact: true }).click();
+  assert.deepEqual(await selected(), []);
+  assert.equal(await background.getByRole("checkbox", { name: "Bead Letter A" }).isChecked(), false);
+});
+
+test("selection and keyboard navigation distinguish a fitted display run from canonical contacts in an older Pattern", async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  page.setDefaultTimeout(4000);
+  await page.goto(url);
+  await page.getByRole("button", { name: "Native Pattern editor", exact: true }).click();
+  await page.getByRole("button", { name: "Restore a backup" }).click();
+  await chooseNativeBackup(page, {
+    format: "bead-chart-generator:native-pattern",
+    version: 1,
+    pattern: {
+      name: "Alternate compensation",
+      geometry: {
+        dimensions: { stitchesAround: 5, designRowCount: 4, beadSize: "8/0", bottomDepth: 0 },
+        firstRowMarkerId: "1:2",
+        designRows: [5, 6, 5, 6].map((width, index) => ({
+          rowNumber: index + 1,
+          slots: Array.from({ length: width }, (_, column) => ({
+            id: `${index + 1}:${column + 1}`, slotNumber: column + 1, role: "bead",
+          })),
+        })),
+      },
+      swatches: { A: "#aabbcc", B: "#bb2255" },
+      paint: { "1:1": "A", "2:6": "B" },
+      showFirstRowMarker: true,
+    },
+  });
+  await page.getByRole("button", { name: "Restore Pattern", exact: true }).click();
+  const slider = page.getByRole("slider", { name: "Seam Offset" });
+  await slider.press("ArrowRight");
+  await slider.press("ArrowRight");
+  await page.getByRole("button", { name: "Select motif", exact: true }).click();
+
+  const left = nativeSlot(page, "2:6");
+  const right = nativeSlot(page, "1:1");
+  const leftBox = await left.boundingBox();
+  const rightBox = await right.boundingBox();
+  assert.equal(leftBox.y, rightBox.y);
+  assert.ok(Math.abs(rightBox.x - leftBox.x - leftBox.width) < 0.1);
+  await left.click();
+  assert.equal(await left.getAttribute("aria-pressed"), "true");
+  assert.equal(await right.getAttribute("aria-pressed"), null);
+  await page.keyboard.press("ArrowRight");
+  assert.ok(await isFocused(right));
+  await page.keyboard.press("Space");
+  assert.equal(await left.getAttribute("aria-pressed"), null);
+  assert.equal(await right.getAttribute("aria-pressed"), "true");
+});
+
+test("committed bead assignment changes clear motif selection on edit, Undo, and Redo", async (t) => {
+  const page = await openNativePainting(t);
+  const motif = nativeSlot(page, "1:4");
+  const paintTool = page.getByRole("button", { name: "Paint bead", exact: true });
+  const selectTool = page.getByRole("button", { name: "Select motif", exact: true });
+  const background = page.getByRole("group", { name: "Background Bead Letters" });
+  const selectedCount = () => page.locator(".native-canvas button[aria-pressed=true]").count();
+
+  await motif.click();
+  await selectTool.click();
+  await background.getByRole("checkbox", { name: "Bead Letter A" }).check();
+  await motif.click();
+  assert.equal(await selectedCount(), 1);
+  await undoNative(page).click();
+  assert.equal(await nativeColor(page, "1:4"), "Unassigned");
+  const afterUndo = await selectedCount();
+
+  await redoNative(page).click();
+  const afterAssignmentRestored = await selectedCount();
+  await motif.click();
+  await paintTool.click();
+  await nativeSlot(page, "1:20").click();
+  assert.equal(await nativeColor(page, "1:20"), "Bead Letter B");
+  const afterEdit = await selectedCount();
+
+  await undoNative(page).click();
+  await selectTool.click();
+  await motif.click();
+  assert.equal(await selectedCount(), 1);
+  await redoNative(page).click();
+  assert.equal(await nativeColor(page, "1:20"), "Bead Letter B");
+  const afterRedo = await selectedCount();
+
+  assert.deepEqual({ afterUndo, afterAssignmentRestored, afterEdit, afterRedo }, {
+    afterUndo: 0, afterAssignmentRestored: 0, afterEdit: 0, afterRedo: 0,
+  });
+  assert.ok(await background.getByRole("checkbox", { name: "Bead Letter A" }).isChecked());
+  await nativeSlot(page, "1:20").click({ modifiers: ["Shift"] });
+  assert.equal(await selectedCount(), 1);
+  assert.equal(await motif.getAttribute("aria-pressed"), null);
+});
+
+test("motif selection survives saving, view changes, visual edits, and no-op paint", async (t) => {
+  const page = await openNativePainting(t);
+  const motif = nativeSlot(page, "1:4");
+  await motif.click();
+  await page.getByRole("button", { name: "Select motif", exact: true }).click();
+  await motif.click();
+  const selected = () => motif.getAttribute("aria-pressed");
+  assert.equal(await selected(), "true");
+
+  await page.getByRole("button", { name: "Save Pattern", exact: true }).click();
+  await page.getByText("Saved to this browser", { exact: true }).waitFor();
+  assert.equal(await selected(), "true");
+  await page.getByRole("slider", { name: "Seam Offset" }).press("ArrowRight");
+  await page.getByRole("checkbox", { name: "Center guide" }).uncheck();
+  await page.getByRole("combobox", { name: "Cell size" }).selectOption("small");
+  assert.equal(await selected(), "true");
+
+  await page.getByRole("checkbox", { name: "Show First-Row Marker" }).uncheck();
+  await undoNative(page).click();
+  assert.equal(await selected(), "true");
+  await redoNative(page).click();
+  assert.equal(await selected(), "true");
+  await page.getByRole("textbox", { name: "Swatch hex color" }).fill("#224466");
+  await page.getByRole("button", { name: "Update Swatch", exact: true }).click();
+  assert.equal(await selected(), "true");
+
+  await page.getByRole("button", { name: "Paint bead", exact: true }).click();
+  await motif.click();
+  assert.equal(await selected(), "true");
+});

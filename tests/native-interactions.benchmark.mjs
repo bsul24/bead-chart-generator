@@ -67,6 +67,77 @@ async function measureDrag(page, start, end, steps, seamReadoutSelector) {
   };
 }
 
+async function measureClick(page, id, attribute, value, shift = false) {
+  const slot = nativeSlot(page, id);
+  await slot.scrollIntoViewIfNeeded();
+  const point = await beadCenter(page, id);
+  assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.dataset.positionId, point), id);
+  await slot.evaluate((node, { attribute, value }) => {
+    delete window.interactionClickMs;
+    node.addEventListener("click", () => {
+      const startedAt = performance.now();
+      function sampleFrame() {
+        if (node.getAttribute(attribute) === value) {
+          window.interactionClickMs = performance.now() - startedAt;
+        } else {
+          requestAnimationFrame(sampleFrame);
+        }
+      }
+      requestAnimationFrame(sampleFrame);
+    }, { once: true, capture: true });
+  }, { attribute, value });
+  if (shift) await page.keyboard.down("Shift");
+  await page.mouse.click(...point);
+  if (shift) await page.keyboard.up("Shift");
+  const measurement = await page.waitForFunction(() =>
+    window.interactionClickMs === undefined ? false : { elapsedMs: window.interactionClickMs });
+  const { elapsedMs } = await measurement.jsonValue();
+  return Number(elapsedMs.toFixed(1));
+}
+
+async function clickConnectedFill(page) {
+  await page.getByRole("button", { name: "Fill connected area", exact: true }).click();
+  const clickToFrameMs = await measureClick(page, "1:1", "aria-description", "Bead Letter B");
+  const paintedPositions = await page.locator('[data-position-id][aria-description="Bead Letter B"]').count();
+  assert.equal(paintedPositions, 3564);
+  return { clickToFrameMs, paintedPositions };
+}
+
+async function measureMotif(page, seed, expectedCount, checkSelection) {
+  await page.getByRole("button", { name: "Select motif", exact: true }).click();
+  await page.getByRole("group", { name: "Background Bead Letters" }).getByRole("checkbox", { name: "Bead Letter A" }).check();
+  const selected = page.locator(".native-canvas button[aria-pressed=true]");
+  const clickToFrameMs = await measureClick(page, seed, "aria-pressed", "true");
+  assert.equal(await selected.count(), expectedCount);
+  await checkSelection(selected);
+  const shiftClickToFrameMs = await measureClick(page, seed, "aria-pressed", null, true);
+  assert.equal(await selected.count(), 0);
+  return { clickToFrameMs, shiftClickToFrameMs, selectedPositions: expectedCount };
+}
+
+async function selectSmallMotif(page) {
+  for (const id of ["1:1", "1:96", "2:95"]) await nativeSlot(page, id).click();
+  await page.getByRole("combobox", { name: "Paint Swatch" }).selectOption("A");
+  await nativeSlot(page, "1:2").click();
+  const slider = page.getByRole("slider", { name: "Seam Offset" });
+  await slider.press("ArrowRight");
+  await slider.press("ArrowRight");
+  return measureMotif(page, "1:1", 3, async (selected) => {
+    const actual = await selected.evaluateAll((nodes) => nodes.map((node) => node.dataset.positionId));
+    assert.deepEqual(actual.sort(), ["1:1", "1:96", "2:95"]);
+  });
+}
+
+async function selectLargeMotif(page) {
+  await page.getByRole("button", { name: "Fill all", exact: true }).click();
+  await page.getByRole("combobox", { name: "Paint Swatch" }).selectOption("A");
+  await nativeSlot(page, "1:5").click();
+  return measureMotif(page, "1:1", 3455, async (selected) => {
+    assert.equal(await selected.and(page.locator('[data-position-id="1:5"], [data-position-id^="38:"], .native-indicator')).count(), 0);
+    assert.equal(await selected.and(page.locator('[aria-description="Bead Letter B"]')).count(), 3455);
+  });
+}
+
 async function paintWithPointer(page, id) {
   await nativeSlot(page, id).scrollIntoViewIfNeeded();
   const point = await beadCenter(page, id);
@@ -170,7 +241,7 @@ for (const mode of ["development", "production"]) {
         chromium: browser.version(), node: process.version, os: `${process.platform} ${release()}`,
         arch: process.arch, cpu: cpus()[0]?.model, logicalCpus: cpus().length,
       }));
-      for (const workload of [dragPaint, dragLinkedPaint, dragSeamOffset]) {
+      for (const workload of [dragPaint, dragLinkedPaint, dragSeamOffset, clickConnectedFill, selectSmallMotif, selectLargeMotif]) {
         for (let run = 1; run <= warmupRuns + measuredRuns; run++) {
           const sample = await runSample(browser, server.url, workload);
           if (run > warmupRuns) {

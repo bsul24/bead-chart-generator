@@ -131,3 +131,25 @@ test("a successful copy keeps both branches under the copy name and retires requ
   expect(next.pattern.name).toBe(copyName);
   expect(next.replace?.revision).toBe("copy");
 });
+
+test("bead assignment revisions advance through edits and history, independently of visual edits and saves", () => {
+  const opened = createNativeEditingSession(1, mixed, savedRevision(mixed, "original"));
+  const painted = commitNativeEdit(opened, paintB);
+  const [saving, request] = beginNativeSave(painted);
+  const saved = completeNativeSave(saving, request, { saved: savedRevision(request.pattern, "painted") });
+  const swatchEdit = commitNativeEdit(saved, (pattern) => setNativeSwatch(pattern, "B", "#000"));
+  const visualUndo = undoNativeEdit(swatchEdit);
+  expect(painted.beadAssignmentRevision).toBe(opened.beadAssignmentRevision + 1);
+  expect(saved.beadAssignmentRevision).toBe(painted.beadAssignmentRevision);
+  expect(visualUndo.beadAssignmentRevision).toBe(saved.beadAssignmentRevision);
+  expect(redoNativeEdit(visualUndo).beadAssignmentRevision).toBe(saved.beadAssignmentRevision);
+
+  const assignmentUndo = undoNativeEdit(visualUndo);
+  expect(assignmentUndo.pattern).toBe(mixed);
+  expect(assignmentUndo.beadAssignmentRevision).toBe(visualUndo.beadAssignmentRevision + 1);
+  const assignmentRedo = redoNativeEdit(assignmentUndo);
+  expect(assignmentRedo.beadAssignmentRevision).toBe(assignmentUndo.beadAssignmentRevision + 1);
+
+  const linkedOnly = commitNativeEdit(assignmentRedo, (pattern) => ({ ...pattern, indicatorBeadLetter: "A" }));
+  expect(linkedOnly.beadAssignmentRevision).toBe(assignmentRedo.beadAssignmentRevision + 1);
+});

@@ -1,5 +1,5 @@
 import type { DesignSlot, NativePattern, NativePatternGeometry, PositionId } from "../types/pattern";
-import { nativeWrappedPhase, projectNativeDesign, type ProjectedSlot } from "./native-pattern-projection";
+import { getConnectedPositions } from "./native-spatial-map";
 import { pilotPatternGeometry } from "./pilot-pattern-geometry";
 import { getSwatch } from "./swatches";
 
@@ -120,63 +120,16 @@ export function fillConnectedArea(pattern: NativePattern, id: PositionId, letter
   const previous = pattern.paint[id];
   if (findPosition(pattern.geometry, id)?.role !== "bead" || previous === letter) return pattern;
 
-  const terminalId = pattern.geometry.terminalPlacement?.id;
-  const neighbors = new Map<PositionId, Set<PositionId>>();
-  const matchesSeed = (slot: DesignSlot) => slot.role === "bead" && pattern.paint[slot.id] === previous;
-  function connect(from: DesignSlot, to: DesignSlot) {
-    if (!matchesSeed(to)) return;
-    if (!neighbors.has(from.id)) neighbors.set(from.id, new Set());
-    if (!neighbors.has(to.id)) neighbors.set(to.id, new Set());
-    neighbors.get(from.id)?.add(to.id);
-    neighbors.get(to.id)?.add(from.id);
-  }
+  const connected = getConnectedPositions(pattern.geometry, id, (slot) =>
+    slot.role === "bead" && pattern.paint[slot.id] === previous,
+  );
+  return paintNativePositions(pattern, connected, letter);
+}
 
-  function connectRuns(
-    from: readonly ProjectedSlot[], to: readonly ProjectedSlot[] | undefined,
-    offset: number, [minDistance, maxDistance]: readonly [number, number],
-  ) {
-    if (!to) return;
-    let firstCandidate = 0;
-    for (const slot of from) {
-      if (!matchesSeed(slot)) continue;
-      const minX = slot.x + minDistance - offset;
-      const maxX = slot.x + maxDistance - offset;
-      while (to[firstCandidate]?.x <= minX) firstCandidate++;
-      for (let candidate = firstCandidate; to[candidate]?.x < maxX; candidate++) {
-        // A cut separates the unwrapped slot from the wrapped one.
-        if (offset > 0 && to[candidate].slotNumber >= slot.slotNumber) continue;
-        connect(slot, to[candidate]);
-      }
-    }
-  }
-
-  const { bands } = projectNativeDesign(pattern.geometry);
-  // The measured Terminal Bead placement supplies its end contact in the normalized view.
-  // The repeating seam join applies to the regular lattice.
-  const regular = bands.map(({ slots }) => slots.filter(({ id }) => id !== terminalId));
-  const wrapAdvance = pattern.geometry.dimensions.stitchesAround + nativeWrappedPhase;
-  const staggeredContact = [-1 + 1e-6, 1 - 1e-6] as const;
-  const sameBandContact = [0.995, 1.005] as const;
-  for (const [index, { slots }] of bands.entries()) {
-    for (let column = 1; column < slots.length; column++) {
-      if (matchesSeed(slots[column - 1])) connect(slots[column - 1], slots[column]);
-    }
-    connectRuns(slots, bands[index + 1]?.slots, 0, staggeredContact);
-    // A copy of the regular strip one band down and one circumference to the
-    // right exposes the seam contacts before any editor fit adjustments.
-    connectRuns(regular[index], regular[index - 2], wrapAdvance, staggeredContact);
-    connectRuns(regular[index], regular[index - 1], wrapAdvance, sameBandContact);
-    connectRuns(regular[index], regular[index], wrapAdvance, staggeredContact);
-  }
-
-  const visited = new Set([id]);
-  const pending = [id];
-  for (const position of pending) {
-    for (const neighbor of neighbors.get(position) ?? []) {
-      if (visited.has(neighbor)) continue;
-      visited.add(neighbor);
-      pending.push(neighbor);
-    }
-  }
-  return paintNativePositions(pattern, visited, letter);
+export function findNativeMotif(pattern: NativePattern, id: PositionId, background: ReadonlySet<string>) {
+  const linked = getLinkedColorPositions(pattern.geometry);
+  return getConnectedPositions(pattern.geometry, id, (slot) => {
+    const letter = getPositionBeadLetter(pattern, slot);
+    return slot.role === "bead" && !linked.has(slot.id) && letter !== undefined && !background.has(letter);
+  });
 }

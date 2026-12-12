@@ -21,8 +21,13 @@ All gestures use the corrected synthetic pilot at Standard cell size with 38 Des
 | Drag painting | Hold the mouse from the center of `1:3` and move to `1:93` over 45 evenly spaced steps at offset 0. | Move to the next bead after release, then shift the view by one cut. Exactly the 91 positions in the stroke retain Swatch B. |
 | Linked drag painting | Hold the mouse from `38:3` to `38:31` in 28 evenly spaced steps at offset 0. | Exactly the 108 linked physical beads retain Swatch B. |
 | Seam Offset | Seed Swatch A at `1:2`. Drag the native slider from 0 to 94 in 94 evenly spaced pointer steps. | The slider ends at 94, the wrapped position has the expected relative geometry, and the existing paint survives. Pointer clicks at the projected centers of the wrapped bead `1:2`, unwrapped bead `1:95`, and Terminal Bead `38:96` paint the two first-row targets and all 108 linked beads with B. |
+| Connected fill | Click unassigned `1:1` with the connected fill tool and Swatch B. | All 3,564 physical beads are assigned B. |
+| Small motif | Designate A as background and select a three-bead seam component at offset 2. Shift-click a member to remove it. | Exactly the three seeded IDs are selected, then the selection is empty. |
+| Large motif | Fill with B, assign A to `1:5`, designate A as background, and click `1:1`. Shift-click the same position. | All 3,455 eligible positions are selected, then the selection is empty. |
 
-The runner reports browser-side pointer-down to pointer-up duration, requested and delivered move counts, and the p50, p95, and maximum gaps between consecutive browser animation callbacks through the first callback after release. The optional Seam Offset count records distinct slider readout values seen by those callbacks and can skip values between callbacks. The intervals reflect input pacing, browser scheduling, and host load. Presented frame, GPU, and physical input-to-display latency measurements require separate instrumentation.
+For drags, the runner reports browser-side pointer-down to pointer-up duration, requested and delivered move counts, and the p50, p95, and maximum gaps between consecutive browser animation callbacks through the first callback after release. The optional Seam Offset count records distinct slider readout values seen by those callbacks and can skip values between callbacks. The intervals reflect input pacing, browser scheduling, and host load. Presented frame, GPU, and physical input-to-display latency measurements require separate instrumentation.
+
+Click samples run from the captured click event to the first animation callback that observes the target's expected DOM state. Motif clicks include the first canonical contact lookup in each fresh page. Shift-click samples use the already built contact map. These measurements exclude pointer-down and final assertions.
 
 A correctness failure exits the command with an error. Timing values are informational. The deterministic browser regressions remain part of `npm run verify`.
 
@@ -74,3 +79,28 @@ Compared base `94f7cb72b10c60d68e147853bec6a3398ff15b42` with the uncommitted #6
 | Production | Seam Offset | 33.4 / 33.4 (33.4–49.9) → 33.4 / 33.4 (33.4–33.4) | 66.7 → 66.6 | 4.205–4.543 → 4.188–4.612 |
 
 Every measured run delivered all requested moves. Ordinary strokes committed 91 assignments and linked strokes committed 108. The slider ended at cut 94, retained the expected geometry and seed color, and passed all three shifted pointer-hit checks. The measured p95 frame intervals were comparable across the two revisions.
+
+
+## Issue #62 spatial mapping and motif selection
+
+Compared base `579921359750629c20d22b9eb9340930b56b1483` with the reviewed working tree on Ubuntu 24.04 WSL2 with an Intel Core i7-8700K, Node 24.18.0, Vite 8.3.8, Playwright 1.64.1, and headless Chromium 156.0.8078.4. Each pass used a 1920 × 1080 viewport at device scale 1, one warmup, and three measured runs per build and gesture. The baseline ranges include two passes. The after column reports the final implementation.
+
+| Build | Gesture | Median p95 frame interval and run range in ms, before → after | Worst interval in ms, before → after | Gesture duration range in s, before → after |
+| --- | --- | ---: | ---: | ---: |
+| Development | Ordinary drag | 16.7 (16.7–16.8) → 16.8 (16.7–16.8) | 16.8 → 16.8 | 0.892–1.011 → 0.861–0.947 |
+| Development | Linked drag | 16.8 (16.7–16.8) → 16.7 (16.7–16.8) | 16.8 → 16.8 | 0.478–0.496 → 0.474–0.478 |
+| Development | Seam Offset | 50.1 (50.0–50.1) → 50.1 (50.0–50.1) | 100.0 → 83.3 | 6.209–6.626 → 6.209–6.386 |
+| Production | Ordinary drag | 16.8 (16.7–16.8) → 16.8 (16.8–16.8) | 16.8 → 16.8 | 0.755–0.760 → 0.758–0.762 |
+| Production | Linked drag | 16.7 (16.7–16.8) → 16.7 (16.7–16.8) | 16.8 → 16.8 | 0.461–0.463 → 0.461–0.461 |
+| Production | Seam Offset | 33.4 (33.3–49.9) → 33.4 (33.4–33.4) | 66.6 → 66.5 | 4.204–4.491 → 4.255–4.362 |
+
+| Build | Gesture | Baseline click median and range in ms | Final click median and range in ms | Final Shift-click median and range in ms |
+| --- | --- | ---: | ---: | ---: |
+| Development | Connected fill | 269.8 (267.6–286.1) | 280.3 (274.6–290.1) | — |
+| Development | 3-position motif | — | 9.8 (9.6–10.2) | 6.5 (6.3–6.9) |
+| Development | 3,455-position motif | — | 163.4 (160.7–166.5) | 111.1 (109.4–115.2) |
+| Production | Connected fill | 91.5 (89.8–95.5) | 93.4 (92.5–93.7) | — |
+| Production | 3-position motif | — | 9.4 (8.9–9.5) | 5.7 (5.6–5.8) |
+| Production | 3,455-position motif | — | 102.7 (102.4–106.9) | 74.7 (73.9–77.4) |
+
+The paint and Seam Offset p95 values stayed within the baseline ranges. Every measured run delivered its requested pointer moves and passed its assignment and shifted hit-target checks. Connected fill assigned all 3,564 physical beads, with overlapping click timing ranges on both builds. The motif workloads selected exactly the expected positions, and Shift-click cleared each selection. [Issue #62 checkpoint](pilot-pattern-geometry.md#issue-62-implementation-checkpoint)
