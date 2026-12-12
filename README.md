@@ -11,7 +11,7 @@ Turn Bead-n-String instructions into Stringing Charts for a Canva Worksheet.
 
 ## Native Pattern editor
 
-New pilot Patterns include the independently paintable terminal bead at Design Row 38, Slot 96. For an earlier pilot, open the saved Pattern and select **Upgrade as a copy**. The copy starts with an unassigned terminal bead. The original stays available in the Pattern library and can still be downloaded as an editable backup. [Pilot geometry and rollout](docs/pilot-pattern-geometry.md)
+In the native editor, structural Indicator Beads and all physical beads in the final Design Row share a linked color, including the Terminal Bead at Design Row 38, Slot 96. A linked edit unifies mixed colors from an earlier Pattern. Choose **Save Pattern** to keep the change. For an earlier pilot, open the saved Pattern and select **Upgrade as a copy**. The copy starts with an unassigned terminal bead. The original stays available in the Pattern library and can still be downloaded as an editable backup. [Pilot geometry and rollout](docs/pilot-pattern-geometry.md)
 
 ## Development
 

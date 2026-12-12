@@ -1514,6 +1514,7 @@ test("creates and paints a native Pattern while retaining the import workspace a
   await page.getByRole("combobox", { name: "Indicator Bead Swatch" }).selectOption("B");
   assert.equal(await color("35:34"), "Bead Letter B");
   assert.equal(await color("38:37"), "Bead Letter B");
+  assert.equal(await color("38:96"), "Bead Letter B");
 
   const offset = page.getByRole("slider", { name: "Seam Offset" });
   await offset.focus();
@@ -1538,6 +1539,11 @@ test("creates and paints a native Pattern while retaining the import workspace a
   await slot("35:34").click();
   assert.match(await slot("35:34").getAttribute("aria-label"), /Indicator Bead/);
   assert.equal(await color("38:37"), "Bead Letter C");
+  await page.getByRole("textbox", { name: "Swatch hex color" }).fill("#269");
+  await page.getByRole("button", { name: "Update Swatch" }).click();
+  for (const id of ["35:34", "38:1", "38:96"]) {
+    assert.equal(await slot(id).evaluate((node) => getComputedStyle(node, "::before").backgroundColor), "rgb(34, 102, 153)");
+  }
 
   await page.getByRole("button", { name: "Create another Pattern" }).click();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -1552,7 +1558,7 @@ test("creates and paints a native Pattern while retaining the import workspace a
   await native.click();
   assert.equal(await color("1:2"), "Bead Letter C");
   assert.equal(await offset.inputValue(), "2");
-  assert.equal(await slot("1:2").evaluate((node) => getComputedStyle(node, "::before").backgroundColor), "rgb(17, 153, 68)");
+  assert.equal(await slot("1:2").evaluate((node) => getComputedStyle(node, "::before").backgroundColor), "rgb(34, 102, 153)");
   await swatch.selectOption("A");
   await page.getByRole("button", { name: "Fill all" }).click();
   assert.equal(await color("1:2"), "Bead Letter A");
@@ -1705,7 +1711,7 @@ test("dragging Seam Offset updates live hit targets and retains beads that stay 
   assert.equal(await nativeColor(page, "1:2"), "Bead Letter B");
 });
 
-test("drag painting crosses shifted runs and reaches the independent Terminal Bead after scrolling", async (t) => {
+test("drag painting previews and commits the linked group across shifted runs", async (t) => {
   const page = await openNativePainting(t, { width: 850, height: 900 });
   const offset = page.getByRole("slider", { name: "Seam Offset" });
   await offset.press("End");
@@ -1731,11 +1737,37 @@ test("drag painting crosses shifted runs and reaches the independent Terminal Be
   await page.keyboard.press("ArrowUp");
   assert.ok(await isFocused(nativeSlot(page, "1:96")));
 
+  const linkedSwatch = page.getByRole("combobox", { name: "Indicator Bead Swatch" });
+  const beadsWithSwatchB = page.locator('[data-position-id][aria-description="Bead Letter B"]');
+  assert.equal(await beadsWithSwatchB.count(), 4);
+
+  await nativeSlot(page, "38:2").scrollIntoViewIfNeeded();
+  await page.mouse.move(...await beadCenter(page, "38:2"));
+  await page.mouse.down();
+  await page.mouse.move(...await beadCenter(page, "38:96"));
+  await waitForNativePaint(page, "38:96");
+  assert.equal(await beadsWithSwatchB.count(), 112);
+  assert.equal(await linkedSwatch.inputValue(), "B");
+  assert.equal(await nativeSlot(page, "35:34").evaluate((node) =>
+    getComputedStyle(node, "::before").backgroundColor), "rgb(187, 34, 85)");
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  assert.equal(await beadsWithSwatchB.count(), 4);
+  assert.equal(await linkedSwatch.inputValue(), "");
+
   await drag("38:2", "38:96");
+  assert.equal(await beadsWithSwatchB.count(), 112);
   assert.equal(await nativeColor(page, "38:1"), "Bead Letter B");
-  assert.equal(await nativeColor(page, "38:95"), "Unassigned");
+  assert.equal(await nativeColor(page, "38:95"), "Bead Letter B");
   assert.equal(await nativeColor(page, "38:94"), null);
-  assert.match(await nativeSlot(page, "38:96").getAttribute("aria-label"), /Design Row 38, Slot 96/);
+  assert.equal(await nativeSlot(page, "38:96").getAttribute("aria-label"), "Design Row 38, Slot 96");
+
+  await page.getByRole("combobox", { name: "Paint Swatch" }).selectOption("A");
+  await nativeSlot(page, "38:1").press("Space");
+  assert.equal(await page.locator('[data-position-id][aria-description="Bead Letter A"]').count(), 108);
+  assert.equal(await nativeColor(page, "35:34"), "Bead Letter A");
+  assert.equal(await nativeColor(page, "38:96"), "Bead Letter A");
+  await page.getByRole("combobox", { name: "Paint Swatch" }).selectOption("B");
 
   await offset.press("Home");
   await offset.press("ArrowRight");
@@ -1754,7 +1786,7 @@ test("drag painting crosses shifted runs and reaches the independent Terminal Be
   assert.equal(await nativeColor(page, "2:92"), "Unassigned");
 });
 
-test("connected fill preserves regular seam contacts and the Terminal Bead end at every tested offset", async (t) => {
+test("connected fill preserves regular seam contacts and linked coloring at every tested offset", async (t) => {
   const page = await openNativePainting(t);
   const swatch = page.getByRole("combobox", { name: "Paint Swatch" });
   const offset = page.getByRole("slider", { name: "Seam Offset" });
@@ -1788,9 +1820,10 @@ test("connected fill preserves regular seam contacts and the Terminal Bead end a
       nodes.map((node) => node.dataset.positionId).sort()), ["1:96", "2:95"]);
     await nativeSlot(page, "38:96").click();
     assert.equal(await nativeColor(page, "38:96"), "Bead Letter C");
-    assert.equal(await nativeColor(page, "38:1"), "Bead Letter B");
+    assert.equal(await nativeColor(page, "38:1"), "Bead Letter C");
     assert.equal(await nativeColor(page, "37:1"), "Bead Letter B");
-    assert.equal(await nativeColor(page, "38:95"), "Bead Letter A");
+    assert.equal(await nativeColor(page, "38:95"), "Bead Letter C");
+    assert.equal(await nativeColor(page, "35:34"), "Bead Letter C");
   }
 });
 
@@ -2046,7 +2079,7 @@ test("a versioned backup recovers the requested saved revision in a fresh browse
   assert.equal(await nativeColor(recovered, "1:3"), "Bead Letter B");
   assert.equal(await nativeColor(recovered, "1:4"), "Unassigned");
   assert.equal(await nativeColor(recovered, "38:96"), "Bead Letter B");
-  assert.equal(await nativeColor(recovered, "38:95"), "Unassigned");
+  assert.equal(await nativeColor(recovered, "38:95"), "Bead Letter B");
   assert.equal(await recovered.getByRole("checkbox", { name: "Show First-Row Marker" }).isChecked(), false);
   const roundTrip = JSON.parse(await (await downloadNativeBackup(recovered)).contents);
   assert.deepEqual(roundTrip, backup);
@@ -2055,6 +2088,57 @@ test("a versioned backup recovers the requested saved revision in a fresh browse
   await openSavedNative(recovered, "Canvas test");
   assert.equal(await nativeColor(recovered, "1:3"), "Bead Letter B");
   assert.equal(await nativeColor(recovered, "38:96"), "Bead Letter B");
+});
+
+test("V1 and V2 restore mixed final-row colors until a linked edit is explicitly saved", async (t) => {
+  const page = await openNativePainting(t);
+  const save = page.getByRole("button", { name: "Save Pattern", exact: true });
+  await save.click();
+  const blank = JSON.parse(await (await downloadNativeBackup(page)).contents);
+  const linkedSwatch = page.getByRole("combobox", { name: "Indicator Bead Swatch" });
+  const mixedHelp = page.getByText(/This Pattern has saved mixed colors/);
+
+  for (const version of [1, 2]) {
+    const backup = structuredClone(blank);
+    backup.version = version;
+    backup.pattern.name = `Mixed colors V${version}`;
+    backup.pattern.indicatorBeadLetter = "B";
+    backup.pattern.paint = { "38:1": "A" };
+    if (version === 1) {
+      delete backup.pattern.geometry.terminalPlacement;
+      backup.pattern.geometry.designRows.at(-1).slots.pop();
+    } else {
+      backup.pattern.paint["38:96"] = "A";
+    }
+
+    await page.getByRole("button", { name: "Restore a backup" }).click();
+    await chooseNativeBackup(page, backup);
+    await page.getByRole("button", { name: "Restore Pattern", exact: true }).click();
+    await mixedHelp.waitFor();
+    assert.equal(await linkedSwatch.inputValue(), "mixed");
+    assert.equal(await nativeColor(page, "38:1"), "Bead Letter A");
+    assert.equal(await nativeColor(page, "35:34"), "Bead Letter B");
+    if (version === 2) assert.equal(await nativeColor(page, "38:96"), "Bead Letter A");
+
+    await linkedSwatch.selectOption("B");
+    assert.equal(await mixedHelp.count(), 0);
+    assert.equal(await page.locator('[data-position-id][aria-description="Bead Letter B"]').count(), version === 1 ? 107 : 108);
+    assert.deepEqual(JSON.parse(await (await downloadNativeBackup(page)).contents), backup);
+
+    page.once("dialog", (dialog) => dialog.accept());
+    await openSavedNative(page, backup.pattern.name);
+    await mixedHelp.waitFor();
+    assert.equal(await nativeColor(page, "38:1"), "Bead Letter A");
+
+    await linkedSwatch.selectOption("B");
+    await save.click();
+    await page.getByText("Saved to this browser", { exact: true }).waitFor();
+    await openSavedNative(page, backup.pattern.name);
+    assert.equal(await mixedHelp.count(), 0);
+    assert.equal(await nativeColor(page, "38:1"), "Bead Letter B");
+    if (version === 2) assert.equal(await nativeColor(page, "38:96"), "Bead Letter B");
+    assert.equal(JSON.parse(await (await downloadNativeBackup(page)).contents).version, version);
+  }
 });
 
 async function chooseNativeBackup(page, backup) {
@@ -2214,6 +2298,8 @@ test("upgrading a version 1 pilot preserves its revision through cancellation, f
   original.pattern.name = "Legacy pilot";
   delete original.pattern.geometry.terminalPlacement;
   original.pattern.geometry.designRows.at(-1).slots.pop();
+  delete original.pattern.paint["38:96"];
+  original.pattern.paint["38:1"] = "A";
 
   const context = await browser.newContext();
   t.after(() => context.close());
@@ -2230,6 +2316,9 @@ test("upgrading a version 1 pilot preserves its revision through cancellation, f
   assert.match(await page.getByText(/71 beads in the final row/).textContent(), /terminal bead/);
   assert.equal(await nativeSlot(page, "38:96").count(), 0);
   assert.equal(await nativeColor(page, "1:3"), "Bead Letter B");
+  assert.equal(await nativeColor(page, "38:1"), "Bead Letter A");
+  assert.equal(await nativeColor(page, "38:95"), "Bead Letter B");
+  assert.ok(await page.getByText(/This Pattern has saved mixed colors/).isVisible());
   assert.deepEqual(JSON.parse(await (await downloadNativeBackup(page)).contents), original);
 
   const upgrade = page.getByRole("button", { name: "Upgrade as a copy", exact: true });

@@ -81,6 +81,19 @@ async function assertPaintedIds(page, expected) {
   assert.deepEqual(actual.sort(), [...expected].sort());
 }
 
+// Fixture facts from the corrected synthetic pilot. Keep the expected edit
+// independent of the editor's linked color membership.
+async function assertLinkedPaint(page, additionalIds = []) {
+  const indicators = page.locator(".native-indicator[data-position-id]");
+  const finalRow = page.locator('button[data-position-id^="38:"]');
+  assert.equal(await indicators.count(), 44);
+  assert.equal(await finalRow.count(), 72);
+  const ids = await indicators.or(finalRow).evaluateAll((nodes) => nodes.map((node) => node.dataset.positionId));
+  assert.equal(ids.length, 108);
+  await assertPaintedIds(page, [...new Set([...ids, ...additionalIds])]);
+  return ids.length;
+}
+
 async function dragPaint(page) {
   await nativeSlot(page, "1:3").scrollIntoViewIfNeeded();
   const start = await beadCenter(page, "1:3");
@@ -94,6 +107,14 @@ async function dragPaint(page) {
   const expected = Array.from({ length: 91 }, (_, index) => `1:${index + 3}`);
   await assertPaintedIds(page, expected);
   return { ...timing, paintedPositions: expected.length };
+}
+
+async function dragLinkedPaint(page) {
+  await nativeSlot(page, "38:3").scrollIntoViewIfNeeded();
+  const start = await beadCenter(page, "38:3");
+  const end = await beadCenter(page, "38:31");
+  const timing = await measureDrag(page, start, end, 28);
+  return { ...timing, paintedPositions: await assertLinkedPaint(page) };
 }
 
 async function dragSeamOffset(page) {
@@ -118,8 +139,8 @@ async function dragSeamOffset(page) {
   assert.equal(await nativeColor(page, "1:2"), "Bead Letter A", "Seam Offset preserves existing paint");
   const targets = ["1:2", "1:95", "38:96"];
   for (const id of targets) await paintWithPointer(page, id);
-  await assertPaintedIds(page, targets);
-  return { ...timing, finalOffset: 94, hitTargets: targets };
+  const linkedPositions = await assertLinkedPaint(page, targets);
+  return { ...timing, finalOffset: 94, hitTargets: targets, linkedPositions };
 }
 
 async function runSample(browser, url, workload) {
@@ -149,7 +170,7 @@ for (const mode of ["development", "production"]) {
         chromium: browser.version(), node: process.version, os: `${process.platform} ${release()}`,
         arch: process.arch, cpu: cpus()[0]?.model, logicalCpus: cpus().length,
       }));
-      for (const workload of [dragPaint, dragSeamOffset]) {
+      for (const workload of [dragPaint, dragLinkedPaint, dragSeamOffset]) {
         for (let run = 1; run <= warmupRuns + measuredRuns; run++) {
           const sample = await runSample(browser, server.url, workload);
           if (run > warmupRuns) {
