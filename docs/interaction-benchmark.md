@@ -59,3 +59,18 @@ The timing ranges overlapped, so both runs were repeated. Each pair in the p95 c
 | Production | Seam Offset | 33.4 / 33.4 (33.4–33.4) → 33.4 / 33.4 (33.4–33.4) | 66.8 → 66.8 | 4.287–4.385 → 4.171–4.377 |
 
 The ordinary drag delivered 45 moves and committed 91 positions. The final-row drag delivered 28 moves and committed its 29 targets on the base and all 108 linked physical beads after the change. The slider delivered 94 moves, ended at cut 94, and preserved the wrapped geometry and seeded paint. All three shifted pointer-hit checks passed. The Terminal Bead click changed one position on the base and the full group after the change, for three and 110 total painted positions respectively in the slider workload.
+
+## Issue #61 editing session comparison
+
+Compared base `94f7cb72b10c60d68e147853bec6a3398ff15b42` with the uncommitted #61 editor on the same Ubuntu 24.04 WSL2 machine with an Intel Core i7-8700K, Node 24.18.0, Vite 8.3.8, Playwright 1.64.1, and headless Chromium 156.0.8078.4. Each pass used the standard 1920 × 1080 viewport, one warmup, and three measured runs per build and gesture. The timing ranges overlapped, so both revisions ran twice. Each pair of p95 values gives the median from each pass, with the range of all six runs in parentheses.
+
+| Build | Gesture | Median p95 and run range in ms, before → after | Worst interval in ms, before → after | Gesture duration range in s, before → after |
+| --- | --- | ---: | ---: | ---: |
+| Development | Ordinary drag | 16.8 / 16.7 (16.7–16.8) → 16.7 / 16.7 (16.7–16.8) | 16.8 → 16.8 | 0.862–0.992 → 0.860–0.946 |
+| Development | Linked drag | 16.7 / 16.7 (16.7–16.8) → 16.7 / 16.8 (16.7–16.8) | 16.8 → 16.8 | 0.477–0.495 → 0.478–0.511 |
+| Development | Seam Offset | 50.1 / 50.1 (50.1–50.1) → 50.0 / 50.0 (50.0–50.1) | 100.0 → 99.9 | 6.009–6.324 → 6.063–6.295 |
+| Production | Ordinary drag | 16.7 / 16.8 (16.7–16.8) → 16.8 / 16.8 (16.7–16.8) | 16.8 → 16.8 | 0.758–0.762 → 0.758–0.775 |
+| Production | Linked drag | 16.8 / 16.7 (16.7–16.8) → 16.8 / 16.7 (16.7–16.8) | 16.8 → 16.8 | 0.461–0.475 → 0.461–0.463 |
+| Production | Seam Offset | 33.4 / 33.4 (33.4–49.9) → 33.4 / 33.4 (33.4–33.4) | 66.7 → 66.6 | 4.205–4.543 → 4.188–4.612 |
+
+Every measured run delivered all requested moves. Ordinary strokes committed 91 assignments and linked strokes committed 108. The slider ended at cut 94, retained the expected geometry and seed color, and passed all three shifted pointer-hit checks. The measured p95 frame intervals were comparable across the two revisions.

@@ -62,7 +62,7 @@ Connected fill uses contacts from the normalized lattice and the join between re
 
 The Terminal Bead’s modeled end contact at `38:95` immediately precedes it in Stringing Order. An ordinary connected fill stops at structural Indicator Beads and Skipped Stitches. When it reaches an ordinary final-row bead, the edit includes the full linked group. A fill seeded on a linked member applies just the linked edit. Only the original region’s matching-color spatial contacts extend the flood.
 
-For #44, resolve screen targets to canonical IDs with the projected coordinate map and validate all destinations before changing paint. Use the canonical contact rules when testing connectivity, including at the Terminal Bead. [Projection](../src/lib/native-pattern-projection.ts) · [Browser regressions](../tests/outline-editor.browser.mjs)
+For #44, resolve screen targets to canonical IDs with the projected coordinate map. Derive connectivity and translated placement from the canonical lattice and spiral seam. Equivalent moves resolve to the same Position IDs at different Seam Offsets. Validate that the retained placement preserves the motif shape and internal contacts through the stagger and Spiral Compensation before changing paint. The Terminal Bead keeps its canonical ownership and modeled contact. [Motif editing requirements](native-authoring-discovery.md#motif-editing-requirements) · [Projection](../src/lib/native-pattern-projection.ts)
 
 ## Linked coloring
 
@@ -70,7 +70,7 @@ Karli confirmed that one linked color covers all structural Indicator Beads and 
 
 V1 and V2 retain their per-position ordinary paint and shared structural Indicator Bead assignment. Opening, restoring, or creating an upgraded copy can show mixed colors or a mixture of assigned and unassigned members. The editor identifies the mixed group and lets the designer normalize it using a linked edit. The saved revision retains the authored colors until the designer saves the edit.
 
-For #44, record the complete linked edit in the same history action as the triggering stroke or fill. Undo must restore the exact prior assignments, including mixed legacy assignments. Keep linked positions fixed during motif movement. Reject selections or placements that would move linked beads or overwrite their colors, including vacated-position background restoration. Validate the whole move before committing it. [Motif movement](https://github.com/bsul24/bead-chart-generator/issues/44)
+For #44, record the complete linked edit in the same history action as the triggering stroke or fill. Undo must restore the exact prior assignments, including mixed legacy assignments. Keep linked positions outside motif selection, placement writes, and background restoration. The final canonical Design Row marks the lower clipping boundary, including when the view shows that row in multiple display bands. Clip targets on or beyond this boundary and preserve the entire row. Reject a placement if any retained target hits an internal Skipped Stitch or another Linked Color Group position. [Motif movement](https://github.com/bsul24/bead-chart-generator/issues/44)
 
 For #45, derive IB grouping and notation from structural roles and read colors from the saved revision. Ordinary final-row beads keep their role and each physical bead counts once. A saved mixed final row remains a valid authored layout. [Native artwork](https://github.com/bsul24/bead-chart-generator/issues/45)
 

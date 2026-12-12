@@ -15,6 +15,16 @@ import {
 } from "./lib/native-pattern";
 import { downloadBlob, getPatternFileSlug } from "./lib/file-download";
 import {
+  beginNativeSave,
+  commitNativeEdit,
+  completeNativeSave,
+  createNativeEditingSession,
+  isNativeSessionDirty,
+  redoNativeEdit,
+  undoNativeEdit,
+  type NativeEditingSession,
+} from "./lib/native-editing-session";
+import {
   findSavedNativePattern,
   listenForNativeLibraryChanges,
   NativePatternConflict,
@@ -48,8 +58,6 @@ type PaintStroke = {
 
 type PaintPreview = Pick<PaintStroke, "letter" | "linked"> & { visited: ReadonlySet<PositionId> };
 
-type EditorSession = { id: number; pattern: NativePattern; saved?: SavedNativePattern };
-
 type LibraryState = { patterns: SavedNativePattern[]; readFailed: boolean; stale?: boolean };
 
 function loadLibrary(): LibraryState {
@@ -61,12 +69,11 @@ function loadLibrary(): LibraryState {
 }
 
 export default function NativePatternWorkspace() {
-  const [session, setSession] = useState<EditorSession>();
+  const [session, setSession] = useState<NativeEditingSession>();
   const [library, setLibrary] = useState(loadLibrary);
   const [selectedName, setSelectedName] = useState("");
   const [message, setMessage] = useState("");
   const [downloadError, setDownloadError] = useState("");
-  const [canSaveCopy, setCanSaveCopy] = useState(false);
   const [creatingAnother, setCreatingAnother] = useState(false);
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState("");
@@ -76,7 +83,14 @@ export default function NativePatternWorkspace() {
   const startAnotherButton = useRef<HTMLButtonElement>(null);
   const restoreButton = useRef<HTMLButtonElement>(null);
   const creating = !session || creatingAnother;
-  const dirty = Boolean(session && session.pattern !== session.saved?.pattern);
+  const dirty = Boolean(session && isNativeSessionDirty(session));
+  const editorId = session?.id;
+  const saveFeedback = session?.saveFeedback;
+  const saveError = saveFeedback?.error === "conflict"
+    ? "A saved Pattern with this name changed or already exists. Save your edits as a copy."
+    : saveFeedback?.error === "write"
+      ? `Could not save the Pattern. Your edits are still open. Check browser storage, then try ${saveFeedback.copy ? "Save as a copy" : "Save Pattern"} again.`
+      : "";
   const selected = findSavedNativePattern(library.patterns, selectedName);
   const savedGeometry = session?.saved?.pattern.geometry;
   const legacyPilot = useMemo(() => savedGeometry && isLegacyPilotGeometry(savedGeometry), [savedGeometry]);
@@ -85,20 +99,15 @@ export default function NativePatternWorkspace() {
     setLibrary((current) => current.stale ? current : { ...current, stale: true });
   }), []);
 
-  const setPattern = useCallback((edit: (pattern: NativePattern) => NativePattern) => {
-    setSession((current) => {
-      if (!current) return current;
-      const pattern = edit(current.pattern);
-      return pattern === current.pattern ? current : { ...current, pattern };
-    });
-  }, []);
+  const commitEdit = useCallback((edit: (pattern: NativePattern) => NativePattern) => {
+    setSession((current) => current && current.id === editorId ? commitNativeEdit(current, edit) : current);
+  }, [editorId]);
 
   function startSession(pattern: NativePattern, saved?: SavedNativePattern) {
-    setSession({ id: ++sessionId.current, pattern, saved });
+    setSession(createNativeEditingSession(++sessionId.current, pattern, saved));
     setCreatingAnother(false);
     setMessage("");
     setDownloadError("");
-    setCanSaveCopy(false);
     setName("");
     setNameError("");
   }
@@ -119,25 +128,21 @@ export default function NativePatternWorkspace() {
 
   async function saveCurrent(copy = false) {
     if (!session || writing) return;
+    const [saving, request] = beginNativeSave(session, copy);
+    setSession(saving);
+    setMessage("");
     setWriting("save");
     try {
-      const { patterns, saved } = await saveNativePattern(session.pattern, copy ? { copy } : { replace: session.saved });
-      setLibrary({ patterns, readFailed: false });
+      const { patterns, saved } = await saveNativePattern(request.pattern, request.copy ? { copy: true } : { replace: request.replace });
       if (sessionId.current !== session.id) return;
+      setLibrary({ patterns, readFailed: false });
       setSelectedName(saved.pattern.name);
-      setSession({ ...session, pattern: saved.pattern, saved });
-      setMessage("");
-      setCanSaveCopy(false);
+      setSession((current) => current && completeNativeSave(current, request, { saved }));
     } catch (error) {
       if (sessionId.current !== session.id) return;
-      if (error instanceof NativePatternConflict) {
-        setLibrary(loadLibrary());
-        setCanSaveCopy(true);
-        setMessage("A saved Pattern with this name changed or already exists. Save your edits as a copy.");
-      } else {
-        const retry = copy ? "Save as a copy" : "Save Pattern";
-        setMessage(`Could not save the Pattern. Your edits are still open. Check browser storage, then try ${retry} again.`);
-      }
+      const reason = error instanceof NativePatternConflict ? "conflict" : "write";
+      if (reason === "conflict") setLibrary(loadLibrary());
+      setSession((current) => current && completeNativeSave(current, request, { error: reason }));
     } finally {
       setWriting(undefined);
     }
@@ -150,8 +155,8 @@ export default function NativePatternWorkspace() {
     setWriting("upgrade");
     try {
       const { patterns, saved } = await saveNativePattern(session.pattern, { copy: true, upgradeFrom: session.saved });
-      setLibrary({ patterns, readFailed: false });
       if (sessionId.current !== session.id) return;
+      setLibrary({ patterns, readFailed: false });
       setSelectedName(saved.pattern.name);
       startSession(saved.pattern, saved);
     } catch (error) {
@@ -201,8 +206,8 @@ export default function NativePatternWorkspace() {
     setWriting("restore");
     try {
       const { patterns, saved } = await saveNativePattern(pattern, replace ? { replace } : { copy: true });
-      setLibrary({ patterns, readFailed: false });
       if (sessionId.current !== initiatingSession) return;
+      setLibrary({ patterns, readFailed: false });
       setSelectedName(saved.pattern.name);
       setRestoring(false);
       startSession(saved.pattern, saved);
@@ -219,6 +224,7 @@ export default function NativePatternWorkspace() {
     }
   }
 
+  const visibleMessage = message || (!restoring && !writing ? saveError : "");
   return (
     <div className="native-workspace">
       {writing && <p role="status">{writing === "upgrade" ? "Saving upgraded copy…" : writing === "restore" ? "Restoring Pattern…" : "Saving Pattern…"}</p>}
@@ -264,7 +270,7 @@ export default function NativePatternWorkspace() {
             restoreButton.current?.focus();
           }} />
         )}
-        {message && <p className="import-error" role="alert">{message}</p>}
+        {visibleMessage && <p className="import-error" role="alert">{visibleMessage}</p>}
         {creating && (
           <section className="import-panel native-creation" aria-labelledby="native-creation-heading" hidden={restoring}>
             <h2 id="native-creation-heading">{session ? "Create another Pattern" : "Create a native Pattern"}</h2>
@@ -293,14 +299,16 @@ export default function NativePatternWorkspace() {
         )}
         {session && (
           <div hidden={creating || restoring}>
-            <NativePatternEditor key={session.id} pattern={session.pattern} setPattern={setPattern}
+            <NativePatternEditor key={session.id} pattern={session.pattern} commitEdit={commitEdit}
+              undo={session.undo ? () => setSession((current) => current && undoNativeEdit(current)) : undefined}
+              redo={session.redo ? () => setSession((current) => current && redoNativeEdit(current)) : undefined}
               actions={
                 <>
                   <p role="status">{dirty ? "Unsaved edits" : "Saved to this browser"}</p>
                   {legacyPilot && <p>This saved pilot has 71 beads in the final row. Upgrade a copy to add the terminal bead.</p>}
                   <div className="native-tool-row">
                     <button type="button" disabled={!dirty} onClick={() => saveCurrent()}>Save Pattern</button>
-                    {canSaveCopy && <button type="button" onClick={() => saveCurrent(true)}>Save as a copy</button>}
+                    {session.canSaveCopy && <button type="button" onClick={() => saveCurrent(true)}>Save as a copy</button>}
                     {legacyPilot && <button type="button" className="secondary-button" onClick={upgradeCurrent}>Upgrade as a copy</button>}
                     <button type="button" className="secondary-button" ref={startAnotherButton} onClick={() => {
                       setName("");
@@ -375,12 +383,14 @@ function NativePatternRestore({ library, onChooseFile, onRestore, onCancel }: {
   );
 }
 
-function NativePatternEditor({ pattern, setPattern, actions }: {
+function NativePatternEditor({ pattern, commitEdit, undo, redo, actions }: {
   pattern: NativePattern;
-  setPattern: (edit: (pattern: NativePattern) => NativePattern) => void;
+  commitEdit: (edit: (pattern: NativePattern) => NativePattern) => void;
+  undo?: () => void;
+  redo?: () => void;
   actions: ReactNode;
 }) {
-  const [activeLetter, setActiveLetter] = useState(() => Object.keys(pattern.swatches)[0] ?? "");
+  const [selectedLetter, setSelectedLetter] = useState("");
   const [swatchInput, setSwatchInput] = useState("");
   const [swatchError, setSwatchError] = useState(false);
   const [tool, setTool] = useState<"paint" | "fill">("paint");
@@ -430,6 +440,7 @@ function NativePatternEditor({ pattern, setPattern, actions }: {
   const canvas = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const letters = Object.keys(pattern.swatches);
+  const activeLetter = Object.hasOwn(pattern.swatches, selectedLetter) ? selectedLetter : letters[0] ?? "";
   const nextLetter = nativeBeadLetters[letters.length];
 
   useEffect(() => {
@@ -442,12 +453,12 @@ function NativePatternEditor({ pattern, setPattern, actions }: {
     stroke.current = null;
     if (current.frame !== undefined) cancelAnimationFrame(current.frame);
     // Commit once per stroke. The preview never changes the committed Pattern.
-    if (commit) setPattern((pattern) => paintNativePositions(pattern, current.visited, current.letter));
+    if (commit) commitEdit((pattern) => paintNativePositions(pattern, current.visited, current.letter));
     setStrokePreview(undefined);
     if (canvas.current?.hasPointerCapture(current.pointerId)) {
       canvas.current.releasePointerCapture(current.pointerId);
     }
-  }, [setPattern]);
+  }, [commitEdit]);
 
   useEffect(() => {
     function cancelStroke() {
@@ -565,8 +576,8 @@ function NativePatternEditor({ pattern, setPattern, actions }: {
       setSwatchError(true);
       return;
     }
-    setPattern((current) => setNativeSwatch(current, letter, swatchInput));
-    setActiveLetter(letter);
+    commitEdit((current) => setNativeSwatch(current, letter, swatchInput));
+    setSelectedLetter(letter);
     setSwatchInput("");
     setSwatchError(false);
   }
@@ -580,7 +591,7 @@ function NativePatternEditor({ pattern, setPattern, actions }: {
       finishStroke(false);
       const id = target.dataset.positionId as PositionId;
       const edit = tool === "paint" ? paintNativePosition : fillConnectedArea;
-      setPattern((current) => edit(current, id, activeLetter));
+      commitEdit((current) => edit(current, id, activeLetter));
     }
   }
 
@@ -657,7 +668,7 @@ function NativePatternEditor({ pattern, setPattern, actions }: {
             <span className="swatch-sample" aria-hidden="true"
               style={{ backgroundColor: pattern.swatches[activeLetter] ?? previewPlaceholderFill }} />
             <select value={activeLetter} disabled={!letters.length}
-              onChange={(event) => setActiveLetter(event.currentTarget.value)}>
+              onChange={(event) => setSelectedLetter(event.currentTarget.value)}>
               <option value="" disabled>Add a Swatch</option>
               {letters.map((letter) => <option key={letter} value={letter}>Bead Letter {letter}</option>)}
             </select>
@@ -669,7 +680,7 @@ function NativePatternEditor({ pattern, setPattern, actions }: {
             <select value={displayedLinkedColor ?? ""} disabled={!letters.length}
               onChange={(event) => {
                 const letter = event.currentTarget.value;
-                setPattern((current) => setLinkedColorSwatch(current, letter));
+                commitEdit((current) => setLinkedColorSwatch(current, letter));
               }}>
               <option value="" disabled>Unassigned</option>
               {linkedColor.mixed && <option value="mixed" disabled>Mixed colors</option>}
@@ -678,13 +689,25 @@ function NativePatternEditor({ pattern, setPattern, actions }: {
           </label>
         </div>
 
-        <div className="native-tool-row" role="group" aria-label="Paint tools">
-          <button type="button" className="secondary-button" aria-pressed={tool === "paint"}
-            onClick={() => setTool("paint")}>Paint bead</button>
-          <button type="button" className="secondary-button" aria-pressed={tool === "fill"}
-            onClick={() => setTool("fill")}>Fill connected area</button>
-          <button type="button" className="secondary-button" disabled={!activeLetter}
-            onClick={() => setPattern((current) => fillNativePattern(current, activeLetter))}>Fill all</button>
+        <div className="native-tool-row">
+          <div className="native-tool-row" role="group" aria-label="Paint tools">
+            <button type="button" className="secondary-button" aria-pressed={tool === "paint"}
+              onClick={() => setTool("paint")}>Paint bead</button>
+            <button type="button" className="secondary-button" aria-pressed={tool === "fill"}
+              onClick={() => setTool("fill")}>Fill connected area</button>
+            <button type="button" className="secondary-button" disabled={!activeLetter}
+              onClick={() => commitEdit((current) => fillNativePattern(current, activeLetter))}>Fill all</button>
+          </div>
+          <div className="native-tool-row" role="group" aria-label="Edit history">
+            <button type="button" className="secondary-button" disabled={!undo} onClick={() => {
+              finishStroke(false);
+              undo?.();
+            }}>Undo</button>
+            <button type="button" className="secondary-button" disabled={!redo} onClick={() => {
+              finishStroke(false);
+              redo?.();
+            }}>Redo</button>
+          </div>
         </div>
         <p id="native-paint-help">
           Click or drag to paint. Press Escape to cancel a stroke.
@@ -710,7 +733,7 @@ function NativePatternEditor({ pattern, setPattern, actions }: {
           <label>
             <input type="checkbox" checked={pattern.showFirstRowMarker} onChange={(event) => {
               const showFirstRowMarker = event.currentTarget.checked;
-              setPattern((current) => ({ ...current, showFirstRowMarker }));
+              commitEdit((current) => ({ ...current, showFirstRowMarker }));
             }} />
             Show First-Row Marker
           </label>

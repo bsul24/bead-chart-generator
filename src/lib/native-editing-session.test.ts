@@ -1,0 +1,133 @@
+import { expect, test } from "vitest";
+import {
+  beginNativeSave,
+  commitNativeEdit,
+  completeNativeSave,
+  createNativeEditingSession,
+  isNativeSessionDirty,
+  redoNativeEdit,
+  undoNativeEdit,
+} from "./native-editing-session";
+import { createPilotPattern, fillNativePattern, paintNativePosition, setNativeSwatch } from "./native-pattern";
+import type { NativePattern } from "../types/pattern";
+
+const mixed: NativePattern = {
+  ...createPilotPattern("Mixed pilot"),
+  paint: { "38:1": "A", "38:2": "B" },
+  indicatorBeadLetter: "B",
+  swatches: { A: "#112233", B: "#445566" },
+};
+
+test("one linked edit restores exact mixed assignments, including unassigned beads", () => {
+  const opened = createNativeEditingSession(1, mixed, { pattern: mixed, version: 2, revision: "original" });
+  const normalized = commitNativeEdit(opened, (pattern) => paintNativePosition(pattern, "38:1", "A"));
+
+  expect(normalized.pattern.paint["38:2"]).toBe("A");
+  expect(normalized.pattern.paint["38:96"]).toBe("A");
+  expect(normalized.pattern.indicatorBeadLetter).toBe("A");
+  expect(isNativeSessionDirty(normalized)).toBe(true);
+
+  const undone = undoNativeEdit(normalized);
+  expect(undone.pattern).toEqual(mixed);
+  expect(isNativeSessionDirty(undone)).toBe(false);
+  expect(redoNativeEdit(undone).pattern).toEqual(normalized.pattern);
+});
+
+test("a repeated whole-Pattern fill preserves redo, and a changing fill clears it", () => {
+  const filled = fillNativePattern(mixed, "A");
+  const opened = createNativeEditingSession(1, filled, { pattern: filled, version: 2, revision: "filled" });
+  const edited = commitNativeEdit(opened, (pattern) => paintNativePosition(pattern, "1:3", "B"));
+  const undone = undoNativeEdit(edited);
+
+  const unchanged = commitNativeEdit(undone, (pattern) => fillNativePattern(pattern, "A"));
+  expect(isNativeSessionDirty(unchanged)).toBe(false);
+  expect(redoNativeEdit(unchanged).pattern.paint["1:3"]).toBe("B");
+  expect(undoNativeEdit(unchanged).pattern).toEqual(filled);
+
+  const changed = commitNativeEdit(unchanged, (pattern) => fillNativePattern(pattern, "B"));
+  expect(redoNativeEdit(changed).pattern.paint["1:4"]).toBe("B");
+  expect(undoNativeEdit(changed).pattern).toEqual(filled);
+});
+
+const savedRevision = (pattern: NativePattern, revision: string) => ({ pattern, version: 2 as const, revision });
+const paintB = (pattern: NativePattern) => paintNativePosition(pattern, "1:3", "B");
+const paintNext = (pattern: NativePattern) => paintNativePosition(pattern, "1:4", "A");
+
+test("a save captures committed work while newer edits and both branches remain available", () => {
+  const opened = createNativeEditingSession(1, mixed, savedRevision(mixed, "original"));
+  const painted = commitNativeEdit(opened, paintB);
+  const [saving, request] = beginNativeSave(painted);
+  const newer = commitNativeEdit(saving, paintNext);
+  const latest = completeNativeSave(newer, request, { saved: savedRevision(request.pattern, "painted") });
+
+  expect(request.pattern.paint["1:4"]).toBeUndefined();
+  expect(latest.pattern.paint["1:4"]).toBe("A");
+  expect(isNativeSessionDirty(latest)).toBe(true);
+
+  const atBaseline = undoNativeEdit(latest);
+  expect(isNativeSessionDirty(atBaseline)).toBe(false);
+  const [resaving, next] = beginNativeSave(atBaseline);
+  const savedAgain = completeNativeSave(resaving, next, { saved: savedRevision(next.pattern, "painted again") });
+  expect(undoNativeEdit(savedAgain).pattern).toEqual(mixed);
+  expect(isNativeSessionDirty(undoNativeEdit(savedAgain))).toBe(true);
+  expect(isNativeSessionDirty(redoNativeEdit(undoNativeEdit(savedAgain)))).toBe(false);
+  expect(redoNativeEdit(savedAgain).pattern.paint["1:4"]).toBe("A");
+});
+
+test("out-of-order saves protect the newer baseline and feedback, and replacements ignore both outcomes", () => {
+  const opened = createNativeEditingSession(1, mixed, savedRevision(mixed, "original"));
+  const [first, early] = beginNativeSave(commitNativeEdit(opened, paintB));
+  const [second, late] = beginNativeSave(commitNativeEdit(first, paintNext));
+  const oldSuccess = { saved: savedRevision(early.pattern, "early") };
+  const newSuccess = { saved: savedRevision(late.pattern, "late") };
+
+  const newestSaved = completeNativeSave(second, late, newSuccess);
+  expect(completeNativeSave(newestSaved, early, oldSuccess)).toBe(newestSaved);
+  expect(completeNativeSave(newestSaved, early, { error: "conflict" })).toBe(newestSaved);
+
+  const newestFailed = completeNativeSave(second, late, { error: "conflict" });
+  expect(newestFailed.saved?.revision).toBe("original");
+  const olderSaved = completeNativeSave(newestFailed, early, oldSuccess);
+  expect(olderSaved.saved?.revision).toBe("early");
+  expect(olderSaved.saveFeedback?.error).toBe("conflict");
+  expect(olderSaved.canSaveCopy).toBe(true);
+  expect(olderSaved.pattern.paint["1:4"]).toBe("A");
+  expect(isNativeSessionDirty(olderSaved)).toBe(true);
+
+  const reopened = createNativeEditingSession(2, mixed, savedRevision(mixed, "original"));
+  expect(completeNativeSave(reopened, late, newSuccess)).toBe(reopened);
+  expect(completeNativeSave(reopened, late, { error: "write" })).toBe(reopened);
+  expect(undoNativeEdit(reopened)).toBe(reopened);
+});
+
+test("a successful copy keeps both branches under the copy name and retires requests for the old identity", () => {
+  const opened = createNativeEditingSession(1, mixed, savedRevision(mixed, "original"));
+  const painted = commitNativeEdit(opened, paintB);
+  const withRedo = undoNativeEdit(commitNativeEdit(painted, (pattern) => setNativeSwatch(pattern, "C", "#123")));
+  const [saving, ordinary] = beginNativeSave(withRedo);
+  const conflict = completeNativeSave(saving, ordinary, { error: "conflict" });
+  const [copying, copy] = beginNativeSave(conflict, true);
+  const failed = completeNativeSave(copying, copy, { error: "write" });
+  expect(failed.canSaveCopy).toBe(true);
+  expect(failed.saved?.revision).toBe("original");
+  expect(redoNativeEdit(failed).pattern.swatches.C).toBe("#112233");
+
+  const [retrying, retry] = beginNativeSave(failed, true);
+  const [pending, oldIdentity] = beginNativeSave(retrying);
+  const copyName = "Mixed pilot (2)";
+  const copied = completeNativeSave(pending, retry, {
+    saved: savedRevision({ ...retry.pattern, name: copyName }, "copy"),
+  });
+  expect(isNativeSessionDirty(copied)).toBe(false);
+  expect(completeNativeSave(copied, oldIdentity, { error: "conflict" })).toBe(copied);
+  expect(completeNativeSave(copied, oldIdentity, { saved: savedRevision(oldIdentity.pattern, "old identity") })).toBe(copied);
+  expect(undoNativeEdit(copied).pattern).toEqual({ ...mixed, name: copyName });
+  const redone = redoNativeEdit(copied);
+  expect(redone.pattern.name).toBe(copyName);
+  expect(redone.pattern.swatches.C).toBe("#112233");
+  expect(isNativeSessionDirty(redone)).toBe(true);
+
+  const [, next] = beginNativeSave(redone);
+  expect(next.pattern.name).toBe(copyName);
+  expect(next.replace?.revision).toBe("copy");
+});
