@@ -54,7 +54,7 @@ The right corner has four unique Indicator Beads at Slots 80, 85, 90 and 95. The
 
 ## Seam Offset and connected fill
 
-The editor uses the Test B projection. For a one-based lattice row `r` and slot `s`, let `i = r - 1` and let `w` be 1 when `s <= cut` and 0 otherwise. The display band is `i + w`. The horizontal bead center, in units of bead pitch, is `s - 1 - cut + 95*w + (4.8*(i % 3) - 2.1*floor(i/3) + 4.8*w)/16.55`. The display band pitch is `19.67/16.55` times the horizontal pitch. The slider uses cuts 0–94. Tests also cover reference cut 95. [Projection](../src/lib/native-pattern-projection.ts) · [Test B prototype](prototypes/native-authoring-geometry.html#L206)
+The editor uses the Test B projection. For a one-based lattice row `r` and slot `s`, let `i = r - 1` and let `w` be 1 when `s <= cut` and 0 otherwise. The display band is `i + w`. The horizontal bead center, in units of bead pitch, is `s - 1 - cut + 95*w + (4.8*(i % 3) - 2.1*floor(i/3) + 4.8*w)/16.55`. The display band pitch is `19.67/16.55` times the horizontal pitch. The slider uses cuts 0–94. Tests also cover reference cut 95. [Projection](../src/lib/native-spatial-map.ts) · [Test B prototype](prototypes/native-authoring-geometry.html#L206)
 
 The view projects each position once and keeps its canonical ID through painting and keyboard navigation. A display band can contain runs owned by two Design Rows. Its gutter lists the contributing Design Rows in visible order. The drag hit map groups cells by projected band and run, with current viewport clipping and scroll position. A stroke previews once per frame and commits on release. Changes to the projection or cell size cancel an active stroke. Some version 1 backups contain different compensation phases. Where the measured offsets would overlap their cells, the editor moves the later display run enough to keep the hit areas usable.
 
@@ -62,7 +62,7 @@ Connected fill uses contacts from the normalized lattice and the join between re
 
 The Terminal Bead’s modeled end contact at `38:95` immediately precedes it in Stringing Order. An ordinary connected fill stops at structural Indicator Beads and Skipped Stitches. When it reaches an ordinary final-row bead, the edit includes the full linked group. A fill seeded on a linked member applies just the linked edit. Only the original region’s matching-color spatial contacts extend the flood.
 
-For #44, resolve screen targets to canonical IDs with the projected coordinate map. Derive connectivity and translated placement from the canonical lattice and spiral seam. Equivalent moves resolve to the same Position IDs at different Seam Offsets. Validate that the retained placement preserves the motif shape and internal contacts through the stagger and Spiral Compensation before changing paint. The Terminal Bead keeps its canonical ownership and modeled contact. [Motif editing requirements](native-authoring-discovery.md#motif-editing-requirements) · [Projection](../src/lib/native-pattern-projection.ts)
+For #44, resolve screen targets to canonical IDs with the projected coordinate map. Derive connectivity and translated placement from the canonical lattice and spiral seam. Equivalent moves resolve to the same Position IDs at different Seam Offsets. Validate that the retained placement preserves the motif shape and internal contacts through the stagger and Spiral Compensation before changing paint. The Terminal Bead keeps its canonical ownership and modeled contact. [Motif editing requirements](native-authoring-discovery.md#motif-editing-requirements) · [Projection](../src/lib/native-spatial-map.ts)
 
 ## Linked coloring
 
@@ -140,3 +140,25 @@ Base SHA `bbe0022de2aa710fe42e96a2ef217ff878c18c06`. The working tree was clean 
 | Open or restore mixed assignments | Display the authored colors and identify the mixed group. A deliberate linked edit makes it uniform in the editor. Saving replaces the saved revision through the existing save flow. Closing or reopening without saving leaves the saved colors intact. |
 
 The uncommitted diff covers the domain edit, editor preview, regression tests, benchmark, and documentation. The focused domain test reproduced the partial Terminal Bead edit on the base. Standards and scope review findings are resolved. `npm run verify` passed 160 unit tests, 47 Chromium tests, lint, build, and the glyph check. Both before-and-after comparisons passed all correctness checks in both build modes, and the final focused Chromium drag test passed. The remaining check is Karli’s acceptance in the editor. [Benchmark results](interaction-benchmark.md#issue-57-linked-color-comparison) · [History guidance in #44](https://github.com/bsul24/bead-chart-generator/issues/44) · [Artwork guidance in #45](https://github.com/bsul24/bead-chart-generator/issues/45)
+
+## Issue #62 implementation checkpoint
+
+Base SHA `579921359750629c20d22b9eb9340930b56b1483`. The working tree was clean at handoff. [Approved slice #62](https://github.com/bsul24/bead-chart-generator/issues/62) · [Parent requirements #44](https://github.com/bsul24/bead-chart-generator/issues/44) · [Editing session #61](https://github.com/bsul24/bead-chart-generator/issues/61)
+
+| Event | Transition and visible result |
+| --- | --- |
+| Click a selectable bead | Derive its component from current committed assignments and replace the selected Position IDs. |
+| Shift-click a selectable bead | Remove the component if all its IDs are selected, or add the full component otherwise. |
+| Activate an excluded bead or click empty canvas | Clear selection on a plain click. Keep the current selection on Shift-click. |
+| Change background letters | Clear the current highlight. The next click uses the new designation. An empty designation allows every assigned ordinary bead outside the Linked Color Group. |
+| Commit a bead assignment change, including through Undo or Redo | Advance the session's bead assignment revision and clear the active highlight. Keep background choices. A fresh selection uses the current committed assignments. |
+| Change the view, save, commit a visual edit, or attempt a no-op | Keep the background choices and selected Position IDs. Choices for Swatches absent from the current Pattern are hidden. |
+| Replace the editing session | Start with empty background choices and selection. A failed or canceled replacement keeps both. |
+
+Selection and background events stay in the editor alongside Seam Offset. They leave the saved data and both history branches intact.
+
+For a successful move or duplicate, #63 can explicitly replace the editor selection with `{ revision: nextSession.beadAssignmentRevision, positions: landedIds }`, using the session returned by `commitNativeEdit` for the accepted placement. Publish the next session and that selection together for the active editor so the landed IDs are tied to the exact committed assignments. A successful placement with identical assignments uses the current revision. A canceled, rejected, or fully clipped placement keeps the source selection. Later assignment changes, including Undo and Redo, invalidate the landed highlight. [Placement slice #63](https://github.com/bsul24/bead-chart-generator/issues/63)
+
+The spatial map uses the normalized lattice and spiral join to compute canonical contacts for connected fill and motif detection. Arrow keys use the fitted display bands. The browser adapter measures those bands and runs, clips captured paint samples to the visible scroller, and resolves each sample through the map. A shift in the display keeps the same canonical Position IDs. [Spatial map](../src/lib/native-spatial-map.ts) · [Browser adapter](../src/lib/native-canvas-hit-test.ts)
+
+The working tree contains the uncommitted #62 implementation, tests, and profiling notes. Standards review identified a selection ring that covered the First-Row Marker border. The marker now has a separate inset selection ring, and Chromium verifies both cues. Follow-up review reproduced stale highlights after paint, Undo, and Redo. The bead assignment revision now covers pointer and keyboard paint, connected and whole-Pattern fill, linked recoloring, and history navigation through the same committed edit paths. Save, Swatch appearance, and First-Row Marker visibility preserve the revision. After the lifecycle fix, `npm run verify` passed 170 unit tests, 53 Chromium tests, lint, build, and the glyph check. The interaction benchmarks passed in both build modes before the lifecycle correction. Human acceptance and commit approval are pending. [Benchmark results](interaction-benchmark.md#issue-62-spatial-mapping-and-motif-selection)

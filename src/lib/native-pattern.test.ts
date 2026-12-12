@@ -10,7 +10,7 @@ import {
   setLinkedColorSwatch,
   setNativeSwatch,
 } from "./native-pattern";
-import { projectNativeDesign } from "./native-pattern-projection";
+import { projectNativeDesign } from "./native-spatial-map";
 
 test("a blank pilot Pattern owns explicit geometry and keeps canonical Stringing Order when the Seam Offset changes", () => {
   const blank = createPilotPattern("  Asymmetric motif  ");

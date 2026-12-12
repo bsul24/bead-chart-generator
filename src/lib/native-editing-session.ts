@@ -9,6 +9,7 @@ type HistoryEntry = {
 export type NativeEditingSession = Readonly<{
   id: number;
   pattern: NativePattern;
+  beadAssignmentRevision: number;
   saved?: SavedNativePattern;
   undo?: HistoryEntry;
   redo?: HistoryEntry;
@@ -20,7 +21,7 @@ export type NativeEditingSession = Readonly<{
 }>;
 
 export function createNativeEditingSession(id: number, pattern: NativePattern, saved?: SavedNativePattern): NativeEditingSession {
-  return { id, pattern, saved, saveIdentity: Symbol(), lastSaveRequest: 0, acceptedSave: 0, canSaveCopy: false };
+  return { id, pattern, beadAssignmentRevision: 0, saved, saveIdentity: Symbol(), lastSaveRequest: 0, acceptedSave: 0, canSaveCopy: false };
 }
 
 function sameAssignments(a: NativePattern["swatches"], b: NativePattern["swatches"]) {
@@ -34,14 +35,30 @@ function sameAssignments(a: NativePattern["swatches"], b: NativePattern["swatche
   return true;
 }
 
-function sameDesign(a: NativePattern, b: NativePattern) {
-  return a === b || (
-    a.geometry === b.geometry &&
+function sameBeadAssignments(a: NativePattern, b: NativePattern) {
+  return a.indicatorBeadLetter === b.indicatorBeadLetter && sameAssignments(a.paint, b.paint);
+}
+
+function sameDesignSettings(a: NativePattern, b: NativePattern) {
+  return a.geometry === b.geometry &&
     a.showFirstRowMarker === b.showFirstRowMarker &&
-    a.indicatorBeadLetter === b.indicatorBeadLetter &&
-    sameAssignments(a.swatches, b.swatches) &&
-    sameAssignments(a.paint, b.paint)
-  );
+    sameAssignments(a.swatches, b.swatches);
+}
+
+function sameDesign(a: NativePattern, b: NativePattern) {
+  return a === b || (sameDesignSettings(a, b) && sameBeadAssignments(a, b));
+}
+
+function committedPatternFields(
+  session: NativeEditingSession,
+  pattern: NativePattern,
+  sameBeads = sameBeadAssignments(session.pattern, pattern),
+) {
+  return {
+    pattern,
+    // Undo and Redo also advance this revision, so old selections cannot reappear.
+    beadAssignmentRevision: session.beadAssignmentRevision + Number(!sameBeads),
+  };
 }
 
 export function isNativeSessionDirty({ pattern, saved }: NativeEditingSession) {
@@ -50,9 +67,16 @@ export function isNativeSessionDirty({ pattern, saved }: NativeEditingSession) {
 
 export function commitNativeEdit(session: NativeEditingSession, edit: (pattern: NativePattern) => NativePattern): NativeEditingSession {
   const pattern = withName(edit(session.pattern), session.pattern.name);
-  if (sameDesign(session.pattern, pattern)) return session;
+  if (pattern === session.pattern) return session;
+  const sameBeads = sameBeadAssignments(session.pattern, pattern);
+  if (sameBeads && sameDesignSettings(session.pattern, pattern)) return session;
   // Committed Patterns share immutable geometry and unchanged assignment maps.
-  return { ...session, pattern, undo: { pattern: session.pattern, previous: session.undo }, redo: undefined };
+  return {
+    ...session,
+    ...committedPatternFields(session, pattern, sameBeads),
+    undo: { pattern: session.pattern, previous: session.undo },
+    redo: undefined,
+  };
 }
 
 function withName(pattern: NativePattern, name: string) {
@@ -63,7 +87,7 @@ export function undoNativeEdit(session: NativeEditingSession): NativeEditingSess
   if (!session.undo) return session;
   return {
     ...session,
-    pattern: withName(session.undo.pattern, session.pattern.name),
+    ...committedPatternFields(session, withName(session.undo.pattern, session.pattern.name)),
     undo: session.undo.previous,
     redo: { pattern: session.pattern, previous: session.redo },
   };
@@ -73,7 +97,7 @@ export function redoNativeEdit(session: NativeEditingSession): NativeEditingSess
   if (!session.redo) return session;
   return {
     ...session,
-    pattern: withName(session.redo.pattern, session.pattern.name),
+    ...committedPatternFields(session, withName(session.redo.pattern, session.pattern.name)),
     undo: { pattern: session.pattern, previous: session.undo },
     redo: session.redo.previous,
   };
