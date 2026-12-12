@@ -1998,6 +1998,180 @@ async function openSavedNative(page, name, switched = true) {
   if (switched) await page.getByRole("heading", { name, exact: true }).waitFor();
 }
 
+const undoNative = (page) => page.getByRole("button", { name: "Undo", exact: true });
+const redoNative = (page) => page.getByRole("button", { name: "Redo", exact: true });
+
+async function assertNativeHistoryEmpty(page) {
+  assert.ok(await undoNative(page).isDisabled());
+  assert.ok(await redoNative(page).isDisabled());
+}
+
+test("native edits undo in order, including a completed stroke and a whole-Pattern fill", async (t) => {
+  const page = await openNativePainting(t);
+  const undo = undoNative(page);
+  const redo = redoNative(page);
+  const marker = page.getByRole("checkbox", { name: "Show First-Row Marker" });
+  const active = page.getByRole("combobox", { name: "Paint Swatch" });
+  const fillAll = page.getByRole("button", { name: "Fill all", exact: true });
+  const [startX, startY] = await beadCenter(page, "1:3");
+  const [endX, endY] = await beadCenter(page, "1:13");
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(endX, endY, { steps: 4 });
+  await page.mouse.up();
+  await marker.uncheck();
+  await page.getByLabel("Swatch hex color").fill("#c36");
+  await page.getByRole("button", { name: "Update Swatch" }).click();
+  await page.getByRole("combobox", { name: "Indicator Bead Swatch" }).selectOption("A");
+  await active.selectOption("A");
+  await page.getByRole("button", { name: "Fill connected area", exact: true }).click();
+  await nativeSlot(page, "1:3").click();
+  await active.selectOption("B");
+  await fillAll.click();
+  await marker.check();
+
+  await undo.click();
+  await fillAll.click();
+  assert.ok(await redo.isEnabled());
+  await redo.click();
+  assert.ok(await marker.isChecked());
+  await undo.click();
+  await undo.click();
+  assert.equal(await nativeColor(page, "1:13"), "Bead Letter A");
+  assert.equal(await nativeColor(page, "1:14"), "Unassigned");
+  await undo.click();
+  assert.equal(await nativeColor(page, "1:13"), "Bead Letter B");
+  await undo.click();
+  assert.equal(await nativeColor(page, "38:96"), "Unassigned");
+  await undo.click();
+  assert.equal(await nativeSlot(page, "1:3").evaluate((node) =>
+    getComputedStyle(node, "::before").backgroundColor), "rgb(187, 34, 85)");
+  await undo.click();
+  assert.ok(await marker.isChecked());
+  await undo.click();
+  assert.equal(await nativeColor(page, "1:3"), "Unassigned");
+  assert.equal(await nativeColor(page, "1:13"), "Unassigned");
+
+  await page.getByRole("button", { name: "Paint bead", exact: true }).click();
+  await nativeSlot(page, "1:3").scrollIntoViewIfNeeded();
+  const [cancelX, cancelY] = await beadCenter(page, "1:3");
+  await page.mouse.move(cancelX, cancelY);
+  await page.mouse.down();
+  await waitForNativePaint(page, "1:3");
+  // Invoke Save without moving the pointer or shifting focus to its button.
+  await page.getByRole("button", { name: "Save Pattern", exact: true }).evaluate((button) => button.click());
+  await page.getByText("Saved to this browser", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  assert.equal(await nativeColor(page, "1:3"), "Unassigned");
+  const saved = JSON.parse(await (await downloadNativeBackup(page)).contents);
+  assert.deepEqual(saved.pattern.paint, {});
+  assert.ok(await redo.isEnabled());
+  await page.getByRole("checkbox", { name: "Center guide" }).uncheck();
+  await page.getByRole("button", { name: "Import workspace", exact: true }).click();
+  await page.getByRole("button", { name: "Native Pattern editor", exact: true }).click();
+  await redo.click();
+  assert.equal(await nativeColor(page, "1:3"), "Bead Letter B");
+  assert.equal(await nativeColor(page, "1:13"), "Bead Letter B");
+
+  await undo.click();
+  await undo.click();
+  assert.equal(await active.inputValue(), "A");
+  assert.equal(await active.locator('option[value="B"]').count(), 0);
+  await nativeSlot(page, "1:3").click();
+  assert.equal(await nativeColor(page, "1:3"), "Bead Letter A");
+  assert.ok(await redo.isDisabled());
+
+  const createAnother = page.getByRole("button", { name: "Create another Pattern", exact: true });
+  await createAnother.click();
+  await page.getByRole("button", { name: "Create Pattern", exact: true }).click();
+  assert.match(await page.getByRole("alert").textContent(), /Enter a Pattern name/);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.ok(await undo.isEnabled());
+  await createAnother.click();
+  await page.getByLabel("Pattern name").fill("Fresh history");
+  await page.getByRole("button", { name: "Create Pattern", exact: true }).click();
+  await page.getByRole("heading", { name: "Fresh history", exact: true }).waitFor();
+  await assertNativeHistoryEmpty(page);
+});
+
+test("save conflict recovery keeps history and saves subsequent edits only to the copy", async (t) => {
+  const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  page.setDefaultTimeout(4000);
+  await createNativePainting(page, url);
+  const save = (tab) => tab.getByRole("button", { name: "Save Pattern", exact: true });
+  const saved = (tab) => tab.getByText("Saved to this browser", { exact: true });
+  const marker = page.getByRole("checkbox", { name: "Show First-Row Marker" });
+  await nativeSlot(page, "1:3").click();
+  await save(page).click();
+  await saved(page).waitFor();
+  await nativeSlot(page, "1:4").click();
+  await marker.uncheck();
+  await undoNative(page).click();
+
+  const other = await context.newPage();
+  other.setDefaultTimeout(4000);
+  await other.goto(url);
+  await other.getByRole("button", { name: "Native Pattern editor", exact: true }).click();
+  await openSavedNative(other, "Canvas test");
+  await nativeSlot(other, "1:5").click();
+  await save(other).click();
+  await saved(other).waitFor();
+
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await openSavedNative(page, "Canvas test", false);
+  assert.equal(await nativeColor(page, "1:4"), "Bead Letter B");
+  assert.ok(await redoNative(page).isEnabled());
+
+  await save(page).click();
+  const copy = page.getByRole("button", { name: "Save as a copy", exact: true });
+  await copy.waitFor();
+  await failNativeWrites(page);
+  await copy.click();
+  await page.getByRole("alert").filter({ hasText: "try Save as a copy again" }).waitFor();
+  assert.equal(await nativeColor(page, "1:4"), "Bead Letter B");
+  assert.ok(await redoNative(page).isEnabled());
+  assert.ok(await undoNative(page).isEnabled());
+
+  await page.evaluate(() => { window.failNativeSave = false; });
+  await copy.click();
+  const copyHeading = page.getByRole("heading", { name: "Canvas test (2)", exact: true });
+  await copyHeading.waitFor();
+  await saved(page).waitFor();
+  await undoNative(page).click();
+  assert.ok(await copyHeading.isVisible());
+  assert.equal(await nativeColor(page, "1:4"), "Unassigned");
+  assert.ok(await save(page).isEnabled());
+  await redoNative(page).click();
+  await saved(page).waitFor();
+  await redoNative(page).click();
+  assert.ok(await copyHeading.isVisible());
+  assert.equal(await marker.isChecked(), false);
+  await save(page).click();
+  await saved(page).waitFor();
+  assert.ok(await undoNative(page).isEnabled());
+  await undoNative(page).click();
+  assert.ok(await save(page).isEnabled());
+  await redoNative(page).click();
+  await saved(page).waitFor();
+
+  await openSavedNative(page, "Canvas test");
+  await assertNativeHistoryEmpty(page);
+  assert.equal(await nativeColor(page, "1:4"), "Unassigned");
+  assert.equal(await nativeColor(page, "1:5"), "Bead Letter A");
+  assert.ok(await marker.isChecked());
+
+  await page.reload();
+  await page.getByRole("button", { name: "Native Pattern editor", exact: true }).click();
+  await openSavedNative(page, "Canvas test (2)");
+  await assertNativeHistoryEmpty(page);
+  assert.equal(await nativeColor(page, "1:4"), "Bead Letter B");
+  assert.equal(await nativeColor(page, "1:5"), "Unassigned");
+  assert.equal(await marker.isChecked(), false);
+});
+
 test("a failed native save preserves the edits and the previous saved revision, then allows retry", async (t) => {
   const page = await openNativePainting(t);
   const save = page.getByRole("button", { name: "Save Pattern", exact: true });
@@ -2014,11 +2188,24 @@ test("a failed native save preserves the edits and the previous saved revision, 
   const previous = JSON.parse(await (await downloadNativeBackup(page)).contents);
   assert.equal(previous.pattern.paint["1:3"], "B");
   assert.equal(previous.pattern.paint["1:4"], undefined);
+  await undoNative(page).click();
+  await page.getByText("Saved to this browser", { exact: true }).waitFor();
+  assert.equal(await nativeColor(page, "1:4"), "Unassigned");
+  await redoNative(page).click();
+  assert.equal(await nativeColor(page, "1:4"), "Bead Letter B");
+  const marker = page.getByRole("checkbox", { name: "Show First-Row Marker" });
+  await marker.uncheck();
+  await undoNative(page).click();
 
   await page.evaluate(() => { window.failNativeSave = false; });
   await save.click();
   await page.getByText("Saved to this browser", { exact: true }).waitFor();
+  await redoNative(page).click();
+  assert.equal(await marker.isChecked(), false);
+  await undoNative(page).click();
+  await page.getByText("Saved to this browser", { exact: true }).waitFor();
   await openSavedNative(page, "Canvas test");
+  await assertNativeHistoryEmpty(page);
   assert.equal(await nativeColor(page, "1:4"), "Bead Letter B");
 });
 
@@ -2115,6 +2302,7 @@ test("V1 and V2 restore mixed final-row colors until a linked edit is explicitly
     await chooseNativeBackup(page, backup);
     await page.getByRole("button", { name: "Restore Pattern", exact: true }).click();
     await mixedHelp.waitFor();
+    await assertNativeHistoryEmpty(page);
     assert.equal(await linkedSwatch.inputValue(), "mixed");
     assert.equal(await nativeColor(page, "38:1"), "Bead Letter A");
     assert.equal(await nativeColor(page, "35:34"), "Bead Letter B");
@@ -2124,6 +2312,15 @@ test("V1 and V2 restore mixed final-row colors until a linked edit is explicitly
     assert.equal(await mixedHelp.count(), 0);
     assert.equal(await page.locator('[data-position-id][aria-description="Bead Letter B"]').count(), version === 1 ? 107 : 108);
     assert.deepEqual(JSON.parse(await (await downloadNativeBackup(page)).contents), backup);
+    await undoNative(page).click();
+    await page.getByText("Saved to this browser", { exact: true }).waitFor();
+    assert.equal(await linkedSwatch.inputValue(), "mixed");
+    assert.equal(await nativeColor(page, "38:1"), "Bead Letter A");
+    assert.equal(await nativeColor(page, "38:2"), "Unassigned");
+    assert.equal(await nativeColor(page, "35:34"), "Bead Letter B");
+    if (version === 2) assert.equal(await nativeColor(page, "38:96"), "Bead Letter A");
+    await redoNative(page).click();
+    assert.equal(await nativeColor(page, "38:1"), "Bead Letter B");
 
     page.once("dialog", (dialog) => dialog.accept());
     await openSavedNative(page, backup.pattern.name);
@@ -2209,6 +2406,9 @@ test("invalid and canceled restores preserve the editor, and a name collision of
   page.once("dialog", (dialog) => dialog.dismiss());
   await replace.click();
   await cancel.click();
+  await undoNative(page).click();
+  assert.equal(await nativeColor(page, "1:4"), "Unassigned");
+  await redoNative(page).click();
   assert.equal(await nativeColor(page, "1:4"), "Bead Letter B");
   assert.equal(await page.getByLabel("Saved Pattern", { exact: true }).locator("option").count(), 2);
   assert.deepEqual(JSON.parse(await (await downloadNativeBackup(page)).contents), backup);
@@ -2226,6 +2426,9 @@ test("invalid and canceled restores preserve the editor, and a name collision of
   await copy.click();
   assert.match(await page.getByRole("alert").textContent(), /Could not restore the Pattern/);
   await cancel.click();
+  await undoNative(page).click();
+  assert.equal(await nativeColor(page, "1:4"), "Unassigned");
+  await redoNative(page).click();
   assert.equal(await nativeColor(page, "1:4"), "Bead Letter B");
   assert.equal(await page.getByLabel("Saved Pattern", { exact: true }).locator("option").count(), 2);
 
@@ -2235,6 +2438,7 @@ test("invalid and canceled restores preserve the editor, and a name collision of
   page.once("dialog", (dialog) => dialog.accept());
   await copy.click();
   await page.getByRole("heading", { name: "Canvas test (2)", exact: true }).waitFor();
+  await assertNativeHistoryEmpty(page);
   assert.equal(await nativeColor(page, "1:5"), "Bead Letter A");
   assert.match(await nativeSlot(page, "1:1").getAttribute("aria-label"), /Skipped Stitch/);
   assert.equal(await nativeSlot(page, "1:2").getAttribute("tabindex"), "0");
@@ -2336,6 +2540,9 @@ test("upgrading a version 1 pilot preserves its revision through cancellation, f
   await upgrade.click();
   await page.getByRole("alert").filter({ hasText: "Could not save the upgraded copy" }).waitFor();
   assert.equal(await readLibraryBytes(), initialBytes);
+  await undoNative(page).click();
+  assert.equal(await nativeColor(page, "1:4"), "Unassigned");
+  await redoNative(page).click();
   assert.equal(await nativeColor(page, "1:4"), "Bead Letter A");
   await page.evaluate(() => { window.failNativeSave = false; });
 
@@ -2375,6 +2582,7 @@ test("upgrading a version 1 pilot preserves its revision through cancellation, f
   page.once("dialog", (dialog) => dialog.accept());
   await upgrade.click();
   await page.getByRole("heading", { name: "Legacy pilot (upgraded)", exact: true }).waitFor();
+  await assertNativeHistoryEmpty(page);
   assert.equal(await nativeColor(page, "38:96"), "Unassigned");
   assert.equal(await nativeColor(page, "38:95"), "Bead Letter B");
   assert.equal(await nativeColor(page, "1:4"), "Bead Letter A");

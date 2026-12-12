@@ -17,7 +17,7 @@ The questionnaire answers, Designer Guide and interface screenshots, and control
 ## Karli's preferences and working needs
 
 - Karli wants the First-Row Marker to be optional. With it enabled, isolate the exact bead and highlight it. With it disabled, same-color beads can appear in a combined group such as `96A`.
-- She regularly uses individual painting, fill, and undo. Her top desired additions are copying and pasting selected motif beads, moving selected motif beads, and using center or corner guides. She reported wanting moves to fail when they hit other design elements, an edge, or a locked position. Seam viewing, bead quantities, and estimated finished dimensions are recurring needs.
+- She regularly uses individual painting, fill, and undo. Her top desired additions are duplicating and moving selected motifs and using center or corner guides. Seam viewing, bead quantities, and estimated finished dimensions are recurring needs. Her follow-up confirmed the [motif editing requirements](#motif-editing-requirements).
 - She often duplicates Patterns and wants dimensions, colors, and both artwork settings copied. Her usual computer is sufficient. She expects to keep roughly 10 of 23 existing designs editable and named her Cat Moon draft for a transfer trial.
 - Karli uses the Visual Preview to understand the design and track Crochet Rows. She approved a dedicated landscape reference page with Bead Letters, row numbers on both sides, and optional column numbers every five positions. She prefers horizontally elongated beads and wants independently adjustable width and height, with preferred formatting carried forward.
 - Karli uses bead quantities by color to decide how many beads to buy. She also uses estimated finished dimensions to size future designs and may omit them from her Worksheets.
@@ -26,11 +26,33 @@ The questionnaire answers, Designer Guide and interface screenshots, and control
 ## Agreed pilot scope
 
 - Start a blank Pattern with Karli’s recurring setup of 95 stitches around, 38 Design Rows, 8/0 beads, and a four-row tapered bottom. Use the verified Skipped Stitch positions and First-Row Marker. Preserve explicit saved geometry so future creation configurations can use the same representation. [Verified pilot Pattern geometry](pilot-pattern-geometry.md) · [Saved geometry decision](adr/0003-preserve-explicit-native-pattern-geometry.md)
-- Support precise individual painting, whole-design and connected-area fill, a center guide, Seam Offset, and selection and movement of motif beads. The representative revision moves a motif after reopening the Pattern and restores the chosen background where the motif was. Reject moves that hit other design elements, the edge, or Skipped Stitches. Session undo and redo are required. Same-Pattern duplication is optional if it can share selection and placement without materially expanding the pilot.
+- Support precise individual painting, whole-design and connected-area fill, a center guide, Seam Offset, and motif selection, movement, and duplication within a Pattern. The representative revision moves a motif after reopening the Pattern and restores the chosen background where the motif was. Session undo and redo are required. [Motif editing requirements](#motif-editing-requirements)
 - Keep multiple named Patterns in a local library and offer an editable backup with a versioned format. Verify reopening after a browser restart and recovering from backup when the browser copy is unavailable. Accounts and cloud synchronization are outside the pilot.
 - Show exact Stringing Quantities by Bead Letter. Karli can apply her own purchasing allowance. A separate purchasing estimate can follow if she identifies a specific calculation to automate.
 - Use one Indicator Bead swatch per pilot Pattern. Derive distinct groups from structural positions, reuse embedded count-plus-IB labels, and count shared beads once. Confirm the final-row grouping with Karli in #45. Mixed-color Indicator Bead presentation is deferred.
 - Prefer SVG for a single continuous, upright landscape Visual Preview with normalized staggering and transparent Skipped Stitches. Reuse the established Stringing Chart export pipeline. Validate the regenerated native artworks in the actual Canva Worksheet and its landscape reference template, including readability at customer size and PDF output with the export settings recorded. [Canva artwork handoff](prototypes/canva-artwork.md#handoff-to-45)
+
+## Motif editing requirements
+
+### Selection and background
+
+Karli designates one or more background Bead Letters. Detect motifs as connected components of assigned ordinary beads outside those background letters and the Linked Color Group. Use canonical contacts across colors and the seam. Unassigned Bead Positions are excluded. Click selects a motif and Shift-click adds or removes a motif. Selection is a set of Position IDs that follows the beads through Seam Offset changes.
+
+**Restore with** specifies one background Bead Letter or **Unassigned** for vacated positions. Preselect the letter when there is only one designated background letter. Background layers and automatic reconstruction of multicolor backgrounds are deferred.
+
+### Placement
+
+Drag the selection to move it. **Duplicate** uses the same drag interaction to place a copy while preserving the source. Highlight existing ordinary bead assignments that would be overwritten and preview the surviving footprint and any clipping. Pointer release commits a valid placement. A move may overlap the source. Read all source assignments before writing, and restore background only at source positions outside the landed footprint. A duplicate whose destination overlaps its own source is rejected.
+
+Wrap horizontal movement through the spiral seam. Allow normal stagger on single-row moves while preserving the motif shape and the internal contacts among retained beads. Use the final canonical Design Row as the lower clipping boundary. All its assignments stay intact, including the Terminal Bead. Above the top and at or beyond the lower clipping boundary, omit the out-of-bounds portion. An internal target on a Skipped Stitch or a Linked Color Group position rejects the entire placement. Fully clipped placements preserve the Pattern. [Pilot geometry](pilot-pattern-geometry.md#seam-offset-and-connected-fill) · [Issue #57](https://github.com/bsul24/bead-chart-generator/issues/57)
+
+Keep the landed footprint selected after movement or duplication so Karli can nudge it again. On fresh selection, recompute connectivity from the current Pattern. Touching shapes then select together, and an overwritten shape can split. Motifs have no persistent identities. [Issue #44](https://github.com/bsul24/bead-chart-generator/issues/44)
+
+### Editing session
+
+One chronological history covers committed native Pattern edits. Each completed stroke, click, fill, linked color change, Swatch edit, First-Row Marker visibility change, move, or duplicate is one action. A linked recolor belongs to the triggering edit. A move includes overwritten assignments and background restoration, and both move and duplicate cover the effects of clipping. Undo restores exact prior assignments, including legacy mixed linked colors. A new committed edit after undo clears redo. Preview, selection, view changes, and placements that leave the Pattern unchanged do not affect history.
+
+Ordinary saves keep undo and redo and advance the saved baseline to the committed state captured by the save. Undo or redo to that baseline shows the Pattern as saved. A save failure preserves the working state and history. A late completion can update the initiating session's saved baseline when appropriate while preserving newer committed edits. A replaced session ignores the completion. Opening or reopening a Pattern, creating another Pattern, restoring a backup, or reloading starts an empty history. Visiting the Import workspace keeps the existing native session. Periodic autosave, manual Save availability, and Swatch save feedback are tracked separately. [Issue #59](https://github.com/bsul24/bead-chart-generator/issues/59)
 
 ## Subscription replacement roadmap
 
@@ -77,3 +99,26 @@ The tapered fixtures leave the generalized anchor and widening rules open. The e
 5. **Shift the view and export again.** Move the Seam Offset far enough for one colored landmark to cross the visible seam, without painting or changing settings. Capture the full shifted view and the Row 1 outline, and export in the same format with the same settings. Compare all expanded instruction rows by color, using the keys if letters changed. Compare the marked bead's index separately. This checks whether the view moved while the instructions and First-Row Marker stayed tied to the design.
 
 Keep the artifacts under `docs/examples/native-authoring-research/geometry/`. Test B covers one width, depth, and Spiral Compensation phase. Test C repeated the geometry comparison at width 96 to distinguish the two corner-spacing rules.
+
+## Issue #61 implementation plan
+
+[Native editing-session history](https://github.com/bsul24/bead-chart-generator/issues/61) implements the first slice of the [approved #44 architecture and transitions](https://github.com/bsul24/bead-chart-generator/issues/44#approved-architecture). Domain tests exercise committed edits and captured saves through the session interface. Browser tests exercise the existing editor, library, and backup controls.
+
+| Event and starting state | Transition and observable result |
+| --- | --- |
+| Release a stroke or complete a click, fill, linked recolor, Swatch change, or marker change | Record one committed revision with exact assignments. Undo and Redo move between revisions. A changing edit after Undo discards the redo branch. |
+| Preview, cancel, change the view, or repeat a no-op | Keep the committed revision, saved baseline, and both history branches. |
+| Start a save with a committed revision open | Capture the Pattern, saved storage revision, session identity, and request order. The current editor serializes writes. |
+| Save succeeds while that session is open | Advance the saved baseline to the capture and keep working edits and both history branches. Saved status follows the current committed design's equality with the baseline. |
+| Save fails or conflicts | Keep the working design, baseline, and history. Show the current error and allow retry. A conflict offers Save as a copy. |
+| Save as a copy succeeds or fails | Success adopts the new storage identity and captured baseline while keeping edit history. Undo, Redo, and future saves use the copy's name. Failure keeps the previous identity and permits retry. |
+| A save completes after another result, copy, or session replacement | An older success cannot move the baseline behind a newer accepted success. Older results cannot replace newer feedback. Results for a previous session or storage identity have no effect on the active session. |
+| Create, open, reopen, restore, upgrade as a copy, or reload | Successful replacement starts fresh history. Failure, cancellation, and a visit to the Import workspace preserve the existing native session. |
+
+### Issue #61 restart checkpoint
+
+Base SHA `94f7cb72b10c60d68e147853bec6a3398ff15b42`. The uncommitted review scope includes the original discovery edits in this document and the pilot geometry record, the new session module and its tests, the native editor changes, browser regressions, and the benchmark comparison. The approved #44 discovery checkpoint records the superseded placement findings. [Approved discovery checkpoint](https://github.com/bsul24/bead-chart-generator/issues/44#discovery-checkpoint) · [Pilot geometry](pilot-pattern-geometry.md)
+
+The spec and standards reviews covered ordinary Save, Save as a copy, backup restore, and legacy upgrade. Save and copy preserve history, and restore and upgrade replace it only after success. All four check the initiating session before publishing write results to the editor. The workspace retains the existing serialized writes, and the session tests cover overlapping completions. [Workflow and profiling requirements](agents/workflow.md)
+
+`npm run verify` passed all 165 unit tests and 49 Chromium regressions, plus lint, the production build, and the generated glyph check. Two benchmark passes per revision passed every correctness check and recorded comparable p95 frame intervals in both build modes. The next step is human review and commit approval. [Interaction comparison](interaction-benchmark.md#issue-61-editing-session-comparison)
