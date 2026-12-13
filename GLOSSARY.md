@@ -26,7 +26,7 @@ The canonical group of positions for one **Crochet Row**, including any **Spiral
 One extra bead in every third **Design Row**, starting with Row 1, to keep the motif aligned as the work spirals.
 
 **Terminal Bead**
-The last strung bead of the native pilot, owned by Design Row 38 with explicit placement one lattice band below the regular bottom edge in the unshifted view. It is an ordinary bead in the **Linked Color Group**.
+The last bead strung in **Design Row** 38 of the native pilot, with explicit placement one lattice band below the regular bottom edge in the unshifted view. It is an ordinary bead in the **Linked Color Group**.
 
 **Unassigned Bead Position**
 A paintable position in a **Design Row** that has no bead color assigned.
