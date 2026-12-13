@@ -4,9 +4,9 @@ type CrochetRow = Readonly<Omit<PatternRow, "groups">> & {
   readonly groups: readonly Readonly<BeadGroup>[];
 };
 
-export type StringingSection = {
+export type StringingSection<Row = CrochetRow> = {
   readonly number: number;
-  readonly rows: readonly CrochetRow[];
+  readonly rows: readonly Row[];
 };
 
 export type SectionSettings = {
@@ -19,8 +19,8 @@ export const defaultSectionSettings: Readonly<SectionSettings> = {
   mergeFinalPartialSection: true,
 };
 
-type SectionResult =
-  | { ok: true; sections: StringingSection[] }
+type SectionResult<Row> =
+  | { ok: true; sections: StringingSection<Row>[] }
   | { ok: false; error: string };
 
 export function getRowsPerSectionError(value: number): string | undefined {
@@ -29,15 +29,15 @@ export function getRowsPerSectionError(value: number): string | undefined {
   }
 }
 
-export function deriveStringingSections(
-  rows: readonly CrochetRow[],
+export function deriveStringingSections<Row>(
+  rows: readonly Row[],
   settings: Readonly<SectionSettings> = defaultSectionSettings,
-): SectionResult {
+): SectionResult<Row> {
   const size = settings.rowsPerSection;
   const error = getRowsPerSectionError(size);
   if (error) return { ok: false, error };
 
-  const sections: StringingSection[] = [];
+  const sections: StringingSection<Row>[] = [];
 
   for (let start = 0; start < rows.length;) {
     let end = start + size;
