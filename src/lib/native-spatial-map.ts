@@ -113,7 +113,7 @@ export function projectNativeDesign(geometry: NativePatternGeometry, cut = 0) {
   return { bands, minX, maxX, getProjectedPosition, getTarget, getDisplayNeighbor };
 }
 
-type CanonicalPosition = { slot: DesignSlot; x: number; contacts: Set<CanonicalPosition> };
+type CanonicalPosition = { slot: DesignSlot; row: number; x: number; contacts: Set<CanonicalPosition> };
 const canonicalPositions = new WeakMap<NativePatternGeometry, Map<PositionId, CanonicalPosition>>();
 
 function buildCanonicalPositions(geometry: NativePatternGeometry) {
@@ -123,7 +123,7 @@ function buildCanonicalPositions(geometry: NativePatternGeometry) {
     const row: CanonicalPosition[] = [];
     for (const slot of slots) {
       if (slot.id === terminalPlacement?.id) continue;
-      const position = { slot, x: latticeX(rowNumber - 1, slot.slotNumber), contacts: new Set<CanonicalPosition>() };
+      const position = { slot, row: rowNumber - 1, x: latticeX(rowNumber - 1, slot.slotNumber), contacts: new Set<CanonicalPosition>() };
       positions.set(slot.id, position);
       row.push(position);
     }
@@ -170,7 +170,7 @@ function buildCanonicalPositions(geometry: NativePatternGeometry) {
   const slot = geometry.designRows.at(-1)?.slots.at(-1);
   if (terminalPlacement && slot?.id === terminalPlacement.id) {
     // The Terminal Bead has one modeled end contact outside the regular strip.
-    const terminal = { slot, x: latticeX(terminalPlacement.latticeRow - 1, terminalPlacement.latticeSlot), contacts: new Set<CanonicalPosition>() };
+    const terminal = { slot, row: terminalPlacement.latticeRow - 1, x: latticeX(terminalPlacement.latticeRow - 1, terminalPlacement.latticeSlot), contacts: new Set<CanonicalPosition>() };
     positions.set(slot.id, terminal);
     if (end) connect(terminal, end);
   }
@@ -189,6 +189,86 @@ function getCanonicalPosition(geometry: NativePatternGeometry, id: PositionId) {
 export function getCanonicalContacts(geometry: NativePatternGeometry, id: PositionId): readonly DesignSlot[] {
   const position = getCanonicalPosition(geometry, id);
   return position ? Array.from(position.contacts, ({ slot }) => slot) : [];
+}
+
+export type NativeMotifTranslation = { columns: number; bands: number };
+
+export function snapNativeMotifTranslation(horizontal: number, bands: number): NativeMotifTranslation {
+  return { columns: Math.round(horizontal - nativeWrappedPhase * bands), bands };
+}
+
+export function translateNativeMotif(
+  geometry: NativePatternGeometry, source: ReadonlySet<PositionId>, { columns, bands }: NativeMotifTranslation,
+) {
+  const targets = new Map<PositionId, DesignSlot>();
+  const byDestination = new Map<CanonicalPosition, CanonicalPosition>();
+  const bySource = new Map<CanonicalPosition, CanonicalPosition>();
+  const width = geometry.dimensions.stitchesAround;
+  const finalRow = geometry.designRows.length - 1;
+  let clipped = 0;
+  let invalid = false;
+
+  if (!Number.isSafeInteger(columns) || !Number.isSafeInteger(bands)) {
+    return { targets, clipped, invalid: true, preservesShape: false };
+  }
+  for (const id of source) {
+    const position = getCanonicalPosition(geometry, id);
+    if (!position || position.slot.role !== "bead" || id === geometry.terminalPlacement?.id) {
+      invalid = true;
+      continue;
+    }
+    // Unroll the staggered lattice into integer coordinates. Each compensation
+    // bead fills the extra column created where the spiral advances one band.
+    const band = position.row + bands;
+    const column = position.slot.slotNumber - 1 - Math.floor(position.row / 3) + columns;
+    // A turn contributes one band and a full circumference in these coordinates.
+    // Estimate the turn first, then correct for rounding the compensation phase.
+    let turn = Math.floor((column + band / 3) / (width + 1 / 3));
+    let row = band - turn;
+    let slot = column - turn * width + Math.floor(row / 3);
+    if (slot < 0) {
+      turn--;
+      row = band - turn;
+      slot = column - turn * width + Math.floor(row / 3);
+    }
+    const primary = geometry.designRows[row]?.slots[slot];
+    const target = primary?.id === geometry.terminalPlacement?.id ? undefined : primary;
+    // Explicit geometry can put a compensation bead on either side of the
+    // usual phase. Use it if it is the only target at this coordinate.
+    const previousSlot = column - (turn - 1) * width + Math.floor((row + 1) / 3);
+    const previous = geometry.designRows[row + 1]?.slots[previousSlot];
+    const alternate = previous?.id === geometry.terminalPlacement?.id ? undefined : previous;
+    if (alternate && target) {
+      invalid = true;
+      continue;
+    }
+    if (alternate) row++;
+    if (row < 0 || row >= finalRow) {
+      clipped++;
+      continue;
+    }
+    const to = alternate ?? target;
+    const destination = to && getCanonicalPosition(geometry, to.id);
+    if (!destination || byDestination.has(destination)) {
+      invalid = true;
+      continue;
+    }
+    targets.set(id, destination.slot);
+    bySource.set(position, destination);
+    byDestination.set(destination, position);
+  }
+
+  function preservesContacts(mapping: ReadonlyMap<CanonicalPosition, CanonicalPosition>) {
+    for (const [from, to] of mapping) {
+      for (const neighbor of from.contacts) {
+        const mapped = mapping.get(neighbor);
+        if (mapped && !to.contacts.has(mapped)) return false;
+      }
+    }
+    return true;
+  }
+
+  return { targets, clipped, invalid, preservesShape: preservesContacts(bySource) && preservesContacts(byDestination) };
 }
 
 export function getConnectedPositions(

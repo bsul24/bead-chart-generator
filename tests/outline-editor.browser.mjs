@@ -2803,3 +2803,190 @@ test("motif selection survives saving, view changes, visual edits, and no-op pai
   await motif.click();
   assert.equal(await selected(), "true");
 });
+
+const motifSelectionIds = (page) => page.locator(".native-canvas button[aria-pressed=true]")
+  .evaluateAll((nodes) => nodes.map((node) => node.dataset.positionId).sort());
+
+async function beginMotifDrag(page, source, destination) {
+  await nativeSlot(page, destination).scrollIntoViewIfNeeded();
+  await nativeSlot(page, source).scrollIntoViewIfNeeded();
+  await page.mouse.move(...await beadCenter(page, source));
+  await page.mouse.down();
+  await page.mouse.move(...await beadCenter(page, destination), { steps: 4 });
+}
+
+test("moves selected motifs as a group with a live overwrite preview and restores exact history", async (t) => {
+  const page = await openNativePainting(t);
+  const swatch = page.getByRole("combobox", { name: "Paint Swatch" });
+  for (const id of ["2:10", "3:25"]) await nativeSlot(page, id).click();
+  await page.getByRole("textbox", { name: "Swatch hex color" }).fill("#284");
+  await page.getByRole("button", { name: "Add Swatch" }).click();
+  await nativeSlot(page, "2:11").click();
+  await swatch.selectOption("A");
+  await nativeSlot(page, "2:12").click();
+  await page.getByRole("button", { name: "Select motif", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Bead Letter A" }).check();
+  assert.equal(await page.getByRole("combobox", { name: "Restore with" }).inputValue(), "A");
+  await nativeSlot(page, "2:10").click();
+  await nativeSlot(page, "3:25").click({ modifiers: ["Shift"] });
+  assert.deepEqual(await motifSelectionIds(page), ["2:10", "2:11", "3:25"]);
+
+  await beginMotifDrag(page, "2:10", "2:11");
+  await page.getByText("2 existing assignments would be overwritten.", { exact: true }).waitFor();
+  await page.locator(".native-motif-preview").waitFor();
+  assert.equal(await nativeColor(page, "2:10"), "Bead Letter B");
+  assert.equal(await nativeColor(page, "2:12"), "Bead Letter A");
+  await page.mouse.up();
+  await page.locator(".native-motif-preview").waitFor({ state: "hidden" });
+  assert.deepEqual(await motifSelectionIds(page), ["2:11", "2:12", "3:26"]);
+  assert.deepEqual(await Promise.all(["2:10", "2:11", "2:12", "3:25", "3:26"].map((id) => nativeColor(page, id))),
+    ["Bead Letter A", "Bead Letter B", "Bead Letter C", "Bead Letter A", "Bead Letter B"]);
+
+  await undoNative(page).click();
+  assert.deepEqual(await motifSelectionIds(page), []);
+  assert.deepEqual(await Promise.all(["2:10", "2:11", "2:12", "3:25", "3:26"].map((id) => nativeColor(page, id))),
+    ["Bead Letter B", "Bead Letter C", "Bead Letter A", "Bead Letter B", "Unassigned"]);
+  await nativeSlot(page, "2:10").click();
+  await beginMotifDrag(page, "2:10", "2:17");
+  await page.locator(".native-motif-preview").waitFor();
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  assert.deepEqual(await motifSelectionIds(page), ["2:10", "2:11"]);
+  const redo = page.getByRole("button", { name: "Redo", exact: true });
+  assert.ok(await redo.isEnabled());
+  await redo.click();
+  assert.deepEqual(await motifSelectionIds(page), []);
+  assert.equal(await nativeColor(page, "2:12"), "Bead Letter C");
+  assert.equal(await nativeColor(page, "3:25"), "Bead Letter A");
+
+  await nativeSlot(page, "2:11").click();
+  await nativeSlot(page, "3:26").click({ modifiers: ["Shift"] });
+  await beginMotifDrag(page, "2:11", "2:17");
+  const preview = page.locator(".native-motif-preview");
+  await preview.waitFor();
+  await page.keyboard.press("Enter");
+  await preview.waitFor({ state: "hidden" });
+  await page.mouse.up();
+  assert.deepEqual(await motifSelectionIds(page), ["2:11", "2:12"]);
+  assert.equal(await nativeColor(page, "2:17"), "Unassigned");
+});
+
+test("uses Unassigned for motif restoration when Undo removes the designated Swatch", async (t) => {
+  const page = await openNativePainting(t);
+  await nativeSlot(page, "2:10").click();
+  await page.getByRole("textbox", { name: "Swatch hex color" }).fill("#284");
+  await page.getByRole("button", { name: "Add Swatch" }).click();
+  await page.getByRole("button", { name: "Select motif", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Bead Letter C" }).check();
+  await nativeSlot(page, "2:10").click();
+  const restoreWith = page.getByRole("combobox", { name: "Restore with" });
+  assert.equal(await restoreWith.inputValue(), "C");
+
+  await undoNative(page).click();
+  assert.deepEqual(await motifSelectionIds(page), ["2:10"]);
+  assert.equal(await restoreWith.inputValue(), "");
+  await beginMotifDrag(page, "2:10", "2:14");
+  await page.mouse.up();
+  assert.deepEqual(await motifSelectionIds(page), ["2:14"]);
+  assert.equal(await nativeColor(page, "2:10"), "Unassigned");
+  assert.equal(await nativeColor(page, "2:14"), "Bead Letter B");
+});
+
+test("retries an overlapping duplicate, retains the landed footprint, and recomputes fresh components", async (t) => {
+  const page = await openNativePainting(t);
+  for (const id of ["2:10", "2:11", "2:18"]) await nativeSlot(page, id).click();
+  await page.getByRole("button", { name: "Select motif", exact: true }).click();
+  await nativeSlot(page, "2:10").click();
+  const duplicate = page.getByRole("button", { name: "Duplicate", exact: true });
+  await duplicate.click();
+  await beginMotifDrag(page, "2:10", "2:11");
+  const blocked = page.getByText(/Placement blocked.*copy overlaps its source/);
+  await blocked.waitFor();
+  await page.mouse.up();
+  await blocked.waitFor();
+  assert.deepEqual(await motifSelectionIds(page), ["2:10", "2:11"]);
+  assert.equal(await nativeColor(page, "2:12"), "Unassigned");
+  assert.equal(await duplicate.getAttribute("aria-pressed"), "true");
+
+  await beginMotifDrag(page, "2:10", "2:16");
+  await page.mouse.up();
+  assert.deepEqual(await motifSelectionIds(page), ["2:16", "2:17"]);
+  assert.equal(await nativeColor(page, "2:10"), "Bead Letter B");
+  assert.equal(await duplicate.getAttribute("aria-pressed"), "false");
+  await beginMotifDrag(page, "2:16", "2:15");
+  await page.mouse.up();
+  assert.deepEqual(await motifSelectionIds(page), ["2:15", "2:16"]);
+  assert.equal(await nativeColor(page, "2:17"), "Unassigned");
+  assert.equal(await nativeColor(page, "2:18"), "Bead Letter B");
+
+  await undoNative(page).click();
+  assert.equal(await nativeColor(page, "2:17"), "Bead Letter B");
+  await nativeSlot(page, "2:16").click();
+  assert.deepEqual(await motifSelectionIds(page), ["2:16", "2:17", "2:18"]);
+  await undoNative(page).click();
+  assert.equal(await nativeColor(page, "2:17"), "Unassigned");
+  const redo = page.getByRole("button", { name: "Redo", exact: true });
+  await redo.click();
+  assert.equal(await nativeColor(page, "2:17"), "Bead Letter B");
+  assert.deepEqual(await motifSelectionIds(page), []);
+});
+
+test("the same seam-crossing motif drag lands on the same canonical IDs at two Seam Offsets", async (t) => {
+  const page = await openNativePainting(t);
+  for (const id of ["4:94", "4:95", "5:94"]) await nativeSlot(page, id).click();
+  await page.getByRole("button", { name: "Select motif", exact: true }).click();
+  const slider = page.getByRole("slider", { name: "Seam Offset" });
+  const expected = ["3:1", "3:2", "4:2"];
+  for (const cut of [0, 3]) {
+    if (cut) for (let step = 0; step < cut; step++) await slider.press("ArrowRight");
+    const anchor = nativeSlot(page, "4:94");
+    await anchor.click();
+    assert.deepEqual(await motifSelectionIds(page), ["4:94", "4:95", "5:94"]);
+    const start = await beadCenter(page, "4:94");
+    const { width } = await anchor.boundingBox();
+    await page.mouse.move(...start);
+    await page.mouse.down();
+    await page.mouse.move(start[0] + width * 3, start[1], { steps: 6 });
+    await page.mouse.up();
+    assert.deepEqual(await motifSelectionIds(page), expected);
+    assert.equal(await nativeColor(page, "4:94"), "Unassigned");
+    assert.equal(await nativeColor(page, "4:2"), "Bead Letter B");
+    await undoNative(page).click();
+  }
+});
+
+test("rejects an internal protected placement and previews bottom clipping at a shifted seam", async (t) => {
+  const page = await openNativePainting(t);
+  for (const id of ["35:29", "35:30", "36:10", "37:11"]) await nativeSlot(page, id).click();
+  await page.getByRole("combobox", { name: "Paint Swatch" }).selectOption("A");
+  await nativeSlot(page, "38:96").click();
+  await page.getByRole("button", { name: "Select motif", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Bead Letter A" }).check();
+  await page.getByRole("combobox", { name: "Restore with" }).selectOption("");
+  await nativeSlot(page, "35:29").click();
+  await beginMotifDrag(page, "35:29", "35:34");
+  await page.mouse.up();
+  await page.getByText(/Placement blocked.*Skipped Stitch/).waitFor();
+  assert.deepEqual(await motifSelectionIds(page), ["35:29", "35:30"]);
+  assert.equal(await nativeColor(page, "35:29"), "Bead Letter B");
+
+  await page.getByRole("slider", { name: "Seam Offset" }).press("End");
+  await nativeSlot(page, "36:10").click();
+  await beginMotifDrag(page, "36:10", "37:11");
+  await page.getByText("1 bead position clipped.", { exact: true }).waitFor();
+  assert.equal(await nativeColor(page, "36:10"), "Bead Letter B");
+  await page.mouse.up();
+  assert.deepEqual(await motifSelectionIds(page), ["37:11"]);
+  assert.equal(await nativeColor(page, "36:10"), "Unassigned");
+  assert.equal(await nativeColor(page, "38:11"), "Bead Letter A");
+  assert.equal(await nativeColor(page, "38:96"), "Bead Letter A");
+
+  await undoNative(page).click();
+  assert.equal(await nativeColor(page, "36:10"), "Bead Letter B");
+  await nativeSlot(page, "36:10").click();
+  await beginMotifDrag(page, "36:10", "38:11");
+  await page.mouse.up();
+  await page.getByText(/entire placement is clipped/).waitFor();
+  assert.deepEqual(await motifSelectionIds(page), ["36:10", "37:11"]);
+  assert.ok(await page.getByRole("button", { name: "Redo", exact: true }).isEnabled());
+});
