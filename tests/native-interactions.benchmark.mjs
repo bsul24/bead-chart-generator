@@ -300,6 +300,20 @@ async function runSample(browser, url, workload) {
   }
 }
 
+const workloads = [
+  dragPaint, dragLinkedPaint, dragSeamOffset, clickConnectedFill, selectSmallMotif, selectLargeMotif,
+  dragSmallMotif, dragLargeMotif, dragMultiSelectedMotifs,
+];
+const requestedWorkloads = process.argv.slice(2);
+const unknownWorkloads = requestedWorkloads.filter((name) => !workloads.some((workload) => workload.name === name));
+if (unknownWorkloads.length) {
+  console.error(`Unknown benchmark workload(s): ${unknownWorkloads.join(", ")}. Available: ${workloads.map(({ name }) => name).join(", ")}.`);
+  process.exit(1);
+}
+const selectedWorkloads = requestedWorkloads.length
+  ? workloads.filter(({ name }) => requestedWorkloads.includes(name))
+  : workloads;
+
 for (const mode of ["development", "production"]) {
   const server = await startBrowserServer(mode);
   try {
@@ -310,10 +324,7 @@ for (const mode of ["development", "production"]) {
         chromium: browser.version(), node: process.version, os: `${process.platform} ${release()}`,
         arch: process.arch, cpu: cpus()[0]?.model, logicalCpus: cpus().length,
       }));
-      for (const workload of [
-        dragPaint, dragLinkedPaint, dragSeamOffset, clickConnectedFill, selectSmallMotif, selectLargeMotif,
-        dragSmallMotif, dragLargeMotif, dragMultiSelectedMotifs,
-      ]) {
+      for (const workload of selectedWorkloads) {
         for (let run = 1; run <= warmupRuns + measuredRuns; run++) {
           const sample = await runSample(browser, server.url, workload);
           if (run > warmupRuns) {
