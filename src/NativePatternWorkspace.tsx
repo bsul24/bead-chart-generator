@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction } from "react";
 import { flushSync } from "react-dom";
 import {
   createPilotPattern,
@@ -36,7 +36,9 @@ import {
   type SavedNativePattern,
 } from "./lib/native-pattern-library";
 import { getNativeSlotTarget, measurePaintGrid, observePaintGridWidth, visitPaintPointerTargets, type PaintGrid } from "./lib/native-canvas-hit-test";
-import { nativeBandPitch, projectNativeDesign } from "./lib/native-spatial-map";
+import { applyNativeMotifPlacement, validateNativeMotifPlacement, type NativeMotifPlacement } from "./lib/native-motif-placement";
+import { measureMotifDrag } from "./lib/native-motif-preview";
+import { nativeBandPitch, projectNativeDesign, type NativeMotifTranslation } from "./lib/native-spatial-map";
 import { isLegacyPilotGeometry, pilotPatternGeometry } from "./lib/pilot-pattern-geometry";
 import { getSwatch, previewPlaceholderFill } from "./lib/swatches";
 import type { DesignSlot, NativePattern, NativePatternGeometry, PositionId } from "./types/pattern";
@@ -58,7 +60,27 @@ type PaintStroke = {
 
 type PaintPreview = Pick<PaintStroke, "letter" | "linked"> & { visited: ReadonlySet<PositionId> };
 
+type MotifDrag = {
+  pointerId: number;
+  element: HTMLElement;
+  source: NativePattern;
+  positions: ReadonlySet<PositionId>;
+  mode: "move" | "duplicate";
+  restoreWith?: string;
+  view: NonNullable<ReturnType<typeof measureMotifDrag>>;
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  moved: boolean;
+  frame?: number;
+  translation?: NativeMotifTranslation;
+  placement?: NativeMotifPlacement;
+};
+
 type LibraryState = { patterns: SavedNativePattern[]; readFailed: boolean; stale?: boolean };
+type MotifSelection = ReadonlySet<PositionId>;
+type NativeEditorState = { session?: NativeEditingSession; selection?: MotifSelection };
 
 function loadLibrary(): LibraryState {
   try {
@@ -69,7 +91,7 @@ function loadLibrary(): LibraryState {
 }
 
 export default function NativePatternWorkspace() {
-  const [session, setSession] = useState<NativeEditingSession>();
+  const [{ session, selection }, setEditor] = useState<NativeEditorState>({});
   const [library, setLibrary] = useState(loadLibrary);
   const [selectedName, setSelectedName] = useState("");
   const [message, setMessage] = useState("");
@@ -99,8 +121,41 @@ export default function NativePatternWorkspace() {
     setLibrary((current) => current.stale ? current : { ...current, stale: true });
   }), []);
 
+  const setSession = useCallback((update: SetStateAction<NativeEditingSession | undefined>) => {
+    setEditor((current) => {
+      const next = typeof update === "function" ? update(current.session) : update;
+      if (next === current.session) return current;
+      // Visual edits and saves keep selection. Replacement, paint and history
+      // navigation that changes assignments invalidate it.
+      const preserveSelection = next?.id === current.session?.id &&
+        next?.beadAssignmentRevision === current.session?.beadAssignmentRevision;
+      return { session: next, selection: preserveSelection ? current.selection : undefined };
+    });
+  }, []);
+
+  const setSelection = useCallback((update: SetStateAction<MotifSelection | undefined>) => {
+    setEditor((current) => {
+      if (current.session?.id !== editorId) return current;
+      const next = typeof update === "function" ? update(current.selection) : update;
+      return current.selection === next ? current : { ...current, selection: next };
+    });
+  }, [editorId]);
+
   const commitEdit = useCallback((edit: (pattern: NativePattern) => NativePattern) => {
     setSession((current) => current && current.id === editorId ? commitNativeEdit(current, edit) : current);
+  }, [editorId, setSession]);
+
+  const commitPlacement = useCallback((placement: NativeMotifPlacement, source: MotifSelection) => {
+    setEditor((current) => {
+      const { session, selection } = current;
+      if (!session || session.id !== editorId || selection !== source) return current;
+      const placed = applyNativeMotifPlacement(session.pattern, placement);
+      if (!placed) return current;
+      return {
+        session: commitNativeEdit(session, () => placed),
+        selection: new Set(placement.landed.keys()),
+      };
+    });
   }, [editorId]);
 
   function startSession(pattern: NativePattern, saved?: SavedNativePattern) {
@@ -299,8 +354,8 @@ export default function NativePatternWorkspace() {
         )}
         {session && (
           <div hidden={creating || restoring}>
-            <NativePatternEditor key={session.id} pattern={session.pattern}
-              beadAssignmentRevision={session.beadAssignmentRevision} commitEdit={commitEdit}
+            <NativePatternEditor key={session.id} pattern={session.pattern} commitEdit={commitEdit}
+              selectedPositions={selection ?? emptySelection} setSelection={setSelection} commitPlacement={commitPlacement}
               undo={session.undo ? () => setSession((current) => current && undoNativeEdit(current)) : undefined}
               redo={session.redo ? () => setSession((current) => current && redoNativeEdit(current)) : undefined}
               actions={
@@ -386,10 +441,23 @@ function NativePatternRestore({ library, onChooseFile, onRestore, onCancel }: {
 
 const emptySelection: ReadonlySet<PositionId> = new Set();
 
-function NativePatternEditor({ pattern, beadAssignmentRevision, commitEdit, undo, redo, actions }: {
+function describeMotifPlacement(placement: NativeMotifPlacement) {
+  const overwriteCount = placement.overwrites.size;
+  const details = [
+    overwriteCount && `${overwriteCount} existing ${overwriteCount === 1 ? "assignment" : "assignments"} would be overwritten.`,
+    placement.clipped && `${placement.clipped} bead ${placement.clipped === 1 ? "position" : "positions"} clipped.`,
+  ].filter(Boolean).join(" ");
+  if (placement.status === "blocked") return `Placement blocked. ${placement.reason} ${details}`.trim();
+  if (placement.status === "clipped") return "The entire placement is clipped. Drag the selection to try again.";
+  return details || `${placement.landed.size} bead ${placement.landed.size === 1 ? "position" : "positions"} ready to place.`;
+}
+
+function NativePatternEditor({ pattern, selectedPositions, setSelection, commitEdit, commitPlacement, undo, redo, actions }: {
   pattern: NativePattern;
-  beadAssignmentRevision: number;
+  selectedPositions: MotifSelection;
+  setSelection: (update: SetStateAction<MotifSelection | undefined>) => void;
   commitEdit: (edit: (pattern: NativePattern) => NativePattern) => void;
+  commitPlacement: (placement: NativeMotifPlacement, source: MotifSelection) => void;
   undo?: () => void;
   redo?: () => void;
   actions: ReactNode;
@@ -399,13 +467,19 @@ function NativePatternEditor({ pattern, beadAssignmentRevision, commitEdit, undo
   const [swatchError, setSwatchError] = useState(false);
   const [tool, setTool] = useState<"paint" | "fill" | "select">("paint");
   const [background, setBackground] = useState<ReadonlySet<string>>(() => new Set());
-  const [selection, setSelection] = useState<{ revision: number; positions: ReadonlySet<PositionId> }>();
-  const selectedPositions = selection?.revision === beadAssignmentRevision ? selection.positions : emptySelection;
+  const [duplicateSource, setDuplicateSource] = useState<ReadonlySet<PositionId>>();
+  const duplicating = duplicateSource === selectedPositions;
+  const [restoreWith, setRestoreWith] = useState("");
+  const restoreLetter = background.has(restoreWith) && Object.hasOwn(pattern.swatches, restoreWith) ? restoreWith : "";
+  const [placementMessage, setPlacementMessage] = useState("");
   const [seamOffset, setSeamOffset] = useState(0);
   const [showCenterGuide, setShowCenterGuide] = useState(true);
   const [cellSize, setCellSize] = useState("standard");
   const stroke = useRef<PaintStroke | null>(null);
   const [strokePreview, setStrokePreview] = useState<PaintPreview>();
+  const motifDrag = useRef<MotifDrag | null>(null);
+  const suppressMotifClick = useRef(false);
+  const motifPreview = useRef<HTMLCanvasElement>(null);
   const { geometry } = pattern;
   const linkedColorPositions = getLinkedColorPositions(geometry);
   const linkedColor = useMemo(() => getLinkedColor(pattern), [pattern]);
@@ -469,28 +543,43 @@ function NativePatternEditor({ pattern, beadAssignmentRevision, commitEdit, undo
     }
   }, [commitEdit]);
 
+  const clearMotifDrag = useCallback(() => {
+    const current = motifDrag.current;
+    if (!current) return;
+    motifDrag.current = null;
+    if (current.frame !== undefined) cancelAnimationFrame(current.frame);
+    if (motifPreview.current) motifPreview.current.hidden = true;
+    if (current.element.hasPointerCapture(current.pointerId)) current.element.releasePointerCapture(current.pointerId);
+  }, []);
+
+  const cancelGesture = useCallback(() => {
+    finishStroke(false);
+    if (!motifDrag.current) return;
+    suppressMotifClick.current = true;
+    clearMotifDrag();
+    setPlacementMessage("");
+  }, [clearMotifDrag, finishStroke]);
+
   useEffect(() => {
-    function cancelStroke() {
-      finishStroke(false);
-    }
     function cancelOnEscape(event: globalThis.KeyboardEvent) {
-      if (event.key === "Escape" && stroke.current) {
+      if (event.key === "Escape" && (stroke.current || motifDrag.current)) {
         event.preventDefault();
-        cancelStroke();
+        cancelGesture();
       }
     }
-    window.addEventListener("blur", cancelStroke);
-    window.addEventListener("resize", cancelStroke);
+    window.addEventListener("blur", cancelGesture);
+    window.addEventListener("resize", cancelGesture);
     window.addEventListener("keydown", cancelOnEscape);
-    const stopObserving = canvas.current && observePaintGridWidth(canvas.current, cancelStroke);
+    const stopObserving = canvas.current && observePaintGridWidth(canvas.current, cancelGesture);
     return () => {
       stopObserving?.();
       if (stroke.current?.frame !== undefined) cancelAnimationFrame(stroke.current.frame);
-      window.removeEventListener("blur", cancelStroke);
-      window.removeEventListener("resize", cancelStroke);
+      clearMotifDrag();
+      window.removeEventListener("blur", cancelGesture);
+      window.removeEventListener("resize", cancelGesture);
       window.removeEventListener("keydown", cancelOnEscape);
     };
-  }, [finishStroke]);
+  }, [cancelGesture, clearMotifDrag]);
 
   function scheduleStrokePreview(current: PaintStroke) {
     if (current.frame !== undefined) return;
@@ -560,7 +649,106 @@ function NativePatternEditor({ pattern, beadAssignmentRevision, commitEdit, undo
     if (stroke.current?.pointerId === event.pointerId) finishStroke(false);
   }
 
+  function resolveMotifDrag(current: MotifDrag) {
+    const translation = current.view.translation(current.x, current.y);
+    if (current.placement && current.translation?.columns === translation.columns &&
+      current.translation.bands === translation.bands) return current.placement;
+    current.translation = translation;
+    current.placement = validateNativeMotifPlacement(
+      current.source, current.positions, translation, current.mode, current.restoreWith,
+    );
+    return current.placement;
+  }
+
+  function scheduleMotifPreview() {
+    const current = motifDrag.current;
+    if (!current?.moved || current.frame !== undefined) return;
+    current.frame = requestAnimationFrame(() => {
+      if (motifDrag.current !== current) return;
+      current.frame = undefined;
+      const placement = resolveMotifDrag(current);
+      if (motifPreview.current) current.view.draw(motifPreview.current, current.source, placement);
+      setPlacementMessage(describeMotifPlacement(placement));
+    });
+  }
+
+  function startCanvasGesture(event: ReactPointerEvent<HTMLDivElement>) {
+    if (motifDrag.current) return;
+    suppressMotifClick.current = false;
+    if (tool !== "select") {
+      startStroke(event);
+      return;
+    }
+    if (!event.isPrimary || event.button !== 0 || event.shiftKey) return;
+    const target = getNativeSlotTarget(projection, event.target);
+    if (!target || !selectedPositions.has(target.slot.id)) return;
+    const { clientX, clientY, pointerId } = event;
+    const view = measureMotifDrag(event.currentTarget, target.element, projection, target.slot.id, clientX, clientY);
+    if (!view) return;
+    target.element.focus({ preventScroll: true });
+    target.element.setPointerCapture(pointerId);
+    setPlacementMessage("");
+    motifDrag.current = {
+      pointerId, element: target.element, source: pattern, positions: selectedPositions,
+      mode: duplicating ? "duplicate" : "move", restoreWith: restoreLetter || undefined,
+      view, startX: clientX, startY: clientY, x: clientX, y: clientY, moved: false,
+    };
+  }
+
+  function sampleMotifDrag(current: MotifDrag, event: ReactPointerEvent<HTMLDivElement>) {
+    current.x = event.clientX;
+    current.y = event.clientY;
+    if (Math.hypot(current.x - current.startX, current.y - current.startY) >= 4) {
+      current.moved = true;
+      suppressMotifClick.current = true;
+    }
+  }
+
+  function moveCanvasGesture(event: ReactPointerEvent<HTMLDivElement>) {
+    const current = motifDrag.current;
+    if (current?.pointerId !== event.pointerId) {
+      moveStroke(event);
+      return;
+    }
+    if ((event.buttons & 1) === 0) {
+      cancelGesture();
+      return;
+    }
+    sampleMotifDrag(current, event);
+    scheduleMotifPreview();
+  }
+
+  function releaseCanvasGesture(event: ReactPointerEvent<HTMLDivElement>) {
+    const current = motifDrag.current;
+    if (current?.pointerId !== event.pointerId) {
+      releaseStroke(event);
+      return;
+    }
+    sampleMotifDrag(current, event);
+    clearMotifDrag();
+    if (!current.moved) return;
+    if (current.positions !== selectedPositions) {
+      setPlacementMessage("");
+      return;
+    }
+    // Reuse the preview result when release snaps to the same translation.
+    const placement = resolveMotifDrag(current);
+    if (placement.status !== "valid") {
+      setPlacementMessage(describeMotifPlacement(placement));
+      return;
+    }
+    commitPlacement(placement, current.positions);
+    setDuplicateSource(undefined);
+    setPlacementMessage("");
+  }
+
+  function cancelCanvasPointer(event: ReactPointerEvent<HTMLDivElement>) {
+    if (motifDrag.current?.pointerId === event.pointerId) cancelGesture();
+    cancelPointerStroke(event);
+  }
+
   function saveSwatch(letter: string) {
+    cancelGesture();
     if (getSwatch(swatchInput).status !== "assigned") {
       setSwatchError(true);
       return;
@@ -572,29 +760,43 @@ function NativePatternEditor({ pattern, beadAssignmentRevision, commitEdit, undo
   }
 
   function changeBackground(letter: string, designated: boolean) {
+    cancelGesture();
     const next = new Set(background);
     if (designated) next.add(letter);
     else next.delete(letter);
     setBackground(next);
+    setRestoreWith(next.size === 1 ? [...next][0] : next.has(restoreWith) ? restoreWith : "");
     setSelection(undefined);
+    setDuplicateSource(undefined);
+    setPlacementMessage("");
   }
 
   function activateSlot(event: MouseEvent<HTMLDivElement>) {
     const target = getNativeSlotTarget(projection, event.target);
     if (tool === "select") {
+      if (event.detail !== 0 && suppressMotifClick.current) {
+        suppressMotifClick.current = false;
+        return;
+      }
       const { shiftKey } = event;
       const component = target ? findNativeMotif(pattern, target.slot.id, background) : emptySelection;
+      // Keep Duplicate armed when a click simply reselects the same footprint.
+      if (duplicating && !shiftKey && component.size === selectedPositions.size &&
+        Array.from(component).every((id) => selectedPositions.has(id))) return;
+      if (shiftKey && !component.size) return;
+      cancelGesture();
+      setDuplicateSource(undefined);
+      setPlacementMessage("");
       setSelection((current) => {
-        if (!shiftKey) return component.size ? { revision: beadAssignmentRevision, positions: component } : undefined;
-        if (!component.size) return current;
-        const positions = current?.revision === beadAssignmentRevision ? current.positions : emptySelection;
+        if (!shiftKey) return component.size ? component : undefined;
+        const positions = current ?? emptySelection;
         const next = new Set(positions);
         if (Array.from(component).every((id) => positions.has(id))) {
           for (const id of component) next.delete(id);
         } else {
           for (const id of component) next.add(id);
         }
-        return next.size ? { revision: beadAssignmentRevision, positions: next } : undefined;
+        return next.size ? next : undefined;
       });
       return;
     }
@@ -665,6 +867,7 @@ function NativePatternEditor({ pattern, beadAssignmentRevision, commitEdit, undo
             <select value={displayedLinkedColor ?? ""} disabled={!letters.length}
               onChange={(event) => {
                 const letter = event.currentTarget.value;
+                cancelGesture();
                 commitEdit((current) => setLinkedColorSwatch(current, letter));
               }}>
               <option value="" disabled>Unassigned</option>
@@ -677,23 +880,28 @@ function NativePatternEditor({ pattern, beadAssignmentRevision, commitEdit, undo
         <div className="native-tool-row">
           <div className="native-tool-row" role="group" aria-label="Canvas tools">
             <button type="button" className="secondary-button" aria-pressed={tool === "paint"}
-              onClick={() => setTool("paint")}>Paint bead</button>
+              onClick={() => { cancelGesture(); setTool("paint"); }}>Paint bead</button>
             <button type="button" className="secondary-button" aria-pressed={tool === "fill"}
-              onClick={() => setTool("fill")}>Fill connected area</button>
+              onClick={() => { cancelGesture(); setTool("fill"); }}>Fill connected area</button>
             <button type="button" className="secondary-button" disabled={!activeLetter}
-              onClick={() => commitEdit((current) => fillNativePattern(current, activeLetter))}>Fill all</button>
+              onClick={() => {
+                cancelGesture();
+                commitEdit((current) => fillNativePattern(current, activeLetter));
+              }}>Fill all</button>
             <button type="button" className="secondary-button" aria-pressed={tool === "select"} onClick={() => {
-              finishStroke(false);
+              cancelGesture();
               setTool("select");
             }}>Select motif</button>
           </div>
           <div className="native-tool-row" role="group" aria-label="Edit history">
             <button type="button" className="secondary-button" disabled={!undo} onClick={() => {
-              finishStroke(false);
+              cancelGesture();
+              setPlacementMessage("");
               undo?.();
             }}>Undo</button>
             <button type="button" className="secondary-button" disabled={!redo} onClick={() => {
-              finishStroke(false);
+              cancelGesture();
+              setPlacementMessage("");
               redo?.();
             }}>Redo</button>
           </div>
@@ -711,7 +919,34 @@ function NativePatternEditor({ pattern, beadAssignmentRevision, commitEdit, undo
             ))}
           </fieldset>
         )}
-        {tool === "select" && <p id="native-motif-help">Click a motif to select it. Shift-click to add or remove a motif.</p>}
+        {tool === "select" && (
+          <>
+            <div className="native-tool-row">
+              <label>
+                Restore with
+                <select value={restoreLetter} onChange={(event) => {
+                  cancelGesture();
+                  setRestoreWith(event.currentTarget.value);
+                }}>
+                  <option value="">Unassigned</option>
+                  {letters.filter((letter) => background.has(letter)).map((letter) =>
+                    <option key={letter} value={letter}>Bead Letter {letter}</option>)}
+                </select>
+              </label>
+              <button type="button" className="secondary-button" disabled={!selectedPositions.size}
+                aria-pressed={duplicating} onClick={() => {
+                  cancelGesture();
+                  setDuplicateSource(duplicating ? undefined : selectedPositions);
+                  setPlacementMessage("");
+                }}>Duplicate</button>
+            </div>
+            <p id="native-motif-help">
+              {duplicating ? "Drag the selection to place a copy." :
+                "Click to select a motif. Shift-click to add or remove a motif. Drag the selection to move it."}
+              {" Press Escape to cancel a drag."}
+            </p>
+          </>
+        )}
         <p id="native-paint-help" hidden={tool === "select"}>
           Click or drag to paint. Press Escape to cancel a stroke.
           Indicator Beads and the beads in the final Design Row share one Swatch.
@@ -724,7 +959,7 @@ function NativePatternEditor({ pattern, beadAssignmentRevision, commitEdit, undo
             Seam Offset
             <input type="range" min="0" max={geometry.dimensions.stitchesAround - 1} value={seamOffset}
               onChange={(event) => {
-                finishStroke(false);
+                cancelGesture();
                 setSeamOffset(event.currentTarget.valueAsNumber);
               }} />
           </label>
@@ -736,6 +971,7 @@ function NativePatternEditor({ pattern, beadAssignmentRevision, commitEdit, undo
           <label>
             <input type="checkbox" checked={pattern.showFirstRowMarker} onChange={(event) => {
               const showFirstRowMarker = event.currentTarget.checked;
+              cancelGesture();
               commitEdit((current) => ({ ...current, showFirstRowMarker }));
             }} />
             Show First-Row Marker
@@ -743,7 +979,7 @@ function NativePatternEditor({ pattern, beadAssignmentRevision, commitEdit, undo
           <label>
             Cell size
             <select value={cellSize} onChange={(event) => {
-              finishStroke(false);
+              cancelGesture();
               setCellSize(event.currentTarget.value);
             }}>
               <option value="small">Small</option>
@@ -756,15 +992,20 @@ function NativePatternEditor({ pattern, beadAssignmentRevision, commitEdit, undo
       </div>
 
       <p className="native-canvas-status" role="status">{unassignedCount.toLocaleString()} unassigned bead positions</p>
-      {tool === "select" && <p className="native-canvas-status" role="status">
-        {selectedPositions.size.toLocaleString()} selected bead {selectedPositions.size === 1 ? "position" : "positions"}
-      </p>}
+      {tool === "select" && (
+        <>
+          <p className="native-canvas-status" role="status">
+            {selectedPositions.size.toLocaleString()} selected bead {selectedPositions.size === 1 ? "position" : "positions"}
+          </p>
+          <p className="native-placement-status" role="status">{placementMessage}</p>
+        </>
+      )}
       <div className="native-canvas-scroll" role="region" aria-label="Design canvas"
-        aria-describedby={tool === "select" ? "native-motif-help" : "native-paint-help"}>
-        <div className="native-canvas" ref={canvas} tabIndex={-1} data-cell-size={cellSize}
+        aria-describedby={tool === "select" ? "native-motif-help" : "native-paint-help"} onScroll={scheduleMotifPreview}>
+        <div className="native-canvas" ref={canvas} tabIndex={-1} data-cell-size={cellSize} data-tool={tool}
           style={{ "--slots-across": maxX - minX + 1, "--band-pitch": nativeBandPitch } as CSSProperties}
-          onPointerDown={startStroke} onPointerMove={moveStroke} onPointerUp={releaseStroke}
-          onPointerCancel={cancelPointerStroke} onLostPointerCapture={cancelPointerStroke}
+          onPointerDown={startCanvasGesture} onPointerMove={moveCanvasGesture} onPointerUp={releaseCanvasGesture}
+          onPointerCancel={cancelCanvasPointer} onLostPointerCapture={cancelCanvasPointer}
           onKeyDown={moveFocus} onClick={activateSlot}
           onFocus={(event) => {
             if (event.target instanceof HTMLButtonElement && event.target.dataset.positionId) {
@@ -772,13 +1013,14 @@ function NativePatternEditor({ pattern, beadAssignmentRevision, commitEdit, undo
             }
           }}
           onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) finishStroke(false);
+            if (!event.currentTarget.contains(event.relatedTarget)) cancelGesture();
           }}>
           {showCenterGuide && <span className="native-center-guide" aria-hidden="true" />}
           {bands.map((band) => (
             <NativeDisplayBand key={band.index} band={band} minX={minX}
               terminalId={geometry.terminalPlacement?.id} slotElements={slotElements} />
           ))}
+          <canvas ref={motifPreview} className="native-motif-preview" aria-hidden="true" hidden />
         </div>
       </div>
     </section>

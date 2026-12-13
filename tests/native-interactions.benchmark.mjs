@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { cpus, release } from "node:os";
 import { chromium } from "playwright-core";
 import { beadCenter, createNativePainting, nativeColor, nativeSlot, startBrowserServer } from "./browser-helpers.mjs";
@@ -21,15 +22,17 @@ function summarizeFrames(frames) {
   };
 }
 
-async function measureDrag(page, start, end, steps, seamReadoutSelector) {
+async function measureDrag(page, start, end, steps, { seamReadoutSelector, motif = false } = {}) {
   await page.mouse.move(...start);
-  await page.evaluate((selector) => {
+  await page.evaluate(({ selector, motif }) => {
     const readout = selector ? document.querySelector(selector) : null;
     if (selector && !readout) throw new Error(`Seam Offset readout not found: ${selector}`);
+    const preview = motif ? document.querySelector(".native-motif-preview") : null;
     delete window.interactionMeasurement;
     const offsets = new Set();
     const frames = [];
     let moves = 0;
+    let previewFrames = 0;
     let releasedAt;
     document.addEventListener("pointerdown", () => {
       const startedAt = performance.now();
@@ -43,27 +46,29 @@ async function measureDrag(page, start, end, steps, seamReadoutSelector) {
       function sampleFrame(timestamp) {
         frames.push(timestamp);
         if (readout) offsets.add(readout.textContent);
+        if (preview && !preview.hidden) previewFrames++;
         if (releasedAt === undefined) {
           requestAnimationFrame(sampleFrame);
         } else {
-          window.interactionMeasurement = { frames, moves, durationMs: releasedAt - startedAt, observedOffsets: offsets.size };
+          window.interactionMeasurement = { frames, moves, durationMs: releasedAt - startedAt, observedOffsets: offsets.size, previewFrames };
         }
       }
       requestAnimationFrame(sampleFrame);
     }, { once: true, capture: true });
-  }, seamReadoutSelector);
+  }, { selector: seamReadoutSelector, motif });
 
   await page.mouse.down();
   await page.mouse.move(...end, { steps });
   await page.mouse.up();
   const measurement = await page.waitForFunction(() => window.interactionMeasurement);
-  const { frames, moves, durationMs, observedOffsets } = await measurement.jsonValue();
+  const { frames, moves, durationMs, observedOffsets, previewFrames } = await measurement.jsonValue();
   return {
     requestedMoves: steps,
     deliveredMoves: moves,
     durationMs: Number(durationMs.toFixed(1)),
     ...summarizeFrames(frames),
     ...(seamReadoutSelector ? { observedOffsets } : {}),
+    ...(motif ? { previewFrames } : {}),
   };
 }
 
@@ -138,6 +143,70 @@ async function selectLargeMotif(page) {
   });
 }
 
+function rectangle(top, left, height, width) {
+  return Array.from({ length: height }, (_, row) =>
+    Array.from({ length: width }, (_, column) => `${top + row}:${left + column}`)).flat();
+}
+
+async function restoreDragFixture(page, sources, overwritten) {
+  await page.getByRole("button", { name: "Save Pattern", exact: true }).click();
+  const pending = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download saved backup", exact: true }).click();
+  const backup = JSON.parse(await readFile(await (await pending).path(), "utf8"));
+  backup.pattern.name = "Motif drag benchmark";
+  backup.pattern.paint = Object.fromEntries([...sources.map((id) => [id, "B"]), [overwritten, "A"]]);
+  await page.getByRole("button", { name: "Restore a backup" }).click();
+  await page.getByLabel("Editable Pattern backup", { exact: true }).setInputFiles({
+    name: "motif-drag.pattern.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)),
+  });
+  await page.getByRole("button", { name: "Restore Pattern", exact: true }).click();
+  await page.getByRole("heading", { name: backup.pattern.name, exact: true }).waitFor();
+}
+
+async function dragMotifs(page, components, columns, duplicate = false) {
+  const sources = components.flat();
+  const landed = sources.map((id) => {
+    const [row, column] = id.split(":").map(Number);
+    return `${row}:${column + columns}`;
+  });
+  const overwritten = landed.at(-1);
+  await restoreDragFixture(page, sources, overwritten);
+  await page.getByRole("button", { name: "Select motif", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Bead Letter A" }).check();
+  await page.getByRole("combobox", { name: "Restore with" }).selectOption("");
+  await nativeSlot(page, sources[0]).click();
+  for (const component of components.slice(1)) {
+    await nativeSlot(page, component[0]).click({ modifiers: ["Shift"] });
+  }
+  if (duplicate) await page.getByRole("button", { name: "Duplicate", exact: true }).click();
+  const selected = page.locator(".native-canvas button[aria-pressed=true]");
+  const ids = () => selected.evaluateAll((nodes) => nodes.map((node) => node.dataset.positionId).sort());
+  assert.deepEqual(await ids(), [...sources].sort());
+  await nativeSlot(page, sources[0]).scrollIntoViewIfNeeded();
+  const start = await beadCenter(page, sources[0]);
+  const end = await beadCenter(page, landed[0]);
+  const timing = await measureDrag(page, start, end, 45, { motif: true });
+
+  assert.equal(timing.deliveredMoves, 45);
+  assert.ok(timing.previewFrames > 0);
+  assert.deepEqual(await ids(), [...landed].sort());
+  await assertPaintedIds(page, duplicate ? [...sources, ...landed] : landed);
+  assert.equal(await nativeColor(page, overwritten), "Bead Letter B");
+  return { ...timing, selectedPositions: landed.length, overwrittenPositions: 1 };
+}
+
+function dragSmallMotif(page) {
+  return dragMotifs(page, [["5:10", "5:11", "6:10"]], 45);
+}
+
+function dragLargeMotif(page) {
+  return dragMotifs(page, [rectangle(5, 10, 24, 60)], 24);
+}
+
+function dragMultiSelectedMotifs(page) {
+  return dragMotifs(page, [rectangle(5, 10, 10, 25), rectangle(17, 10, 10, 25)], 35, true);
+}
+
 async function paintWithPointer(page, id) {
   await nativeSlot(page, id).scrollIntoViewIfNeeded();
   const point = await beadCenter(page, id);
@@ -199,7 +268,7 @@ async function dragSeamOffset(page) {
   const track = await slider.boundingBox();
   const y = track.y + track.height / 2;
   const timing = await measureDrag(page, [track.x + 8, y], [track.x + track.width - 8, y], 94,
-    ".native-view-controls > span");
+    { seamReadoutSelector: ".native-view-controls > span" });
 
   assert.equal(await slider.inputValue(), "94");
   const wrapped = await nativeSlot(page, "1:2").boundingBox();
@@ -241,7 +310,10 @@ for (const mode of ["development", "production"]) {
         chromium: browser.version(), node: process.version, os: `${process.platform} ${release()}`,
         arch: process.arch, cpu: cpus()[0]?.model, logicalCpus: cpus().length,
       }));
-      for (const workload of [dragPaint, dragLinkedPaint, dragSeamOffset, clickConnectedFill, selectSmallMotif, selectLargeMotif]) {
+      for (const workload of [
+        dragPaint, dragLinkedPaint, dragSeamOffset, clickConnectedFill, selectSmallMotif, selectLargeMotif,
+        dragSmallMotif, dragLargeMotif, dragMultiSelectedMotifs,
+      ]) {
         for (let run = 1; run <= warmupRuns + measuredRuns; run++) {
           const sample = await runSample(browser, server.url, workload);
           if (run > warmupRuns) {

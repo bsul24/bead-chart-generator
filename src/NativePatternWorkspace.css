@@ -108,6 +108,19 @@
   font-variant-numeric: tabular-nums;
 }
 
+.native-editor .native-placement-status {
+  height: 3em;
+  overflow: auto;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.native-motif-preview {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+}
+
 .native-canvas-scroll {
   container-type: inline-size;
   max-height: 66vh;
@@ -253,6 +266,11 @@
   box-shadow: inset 0 0 0 2px #25217a, inset 0 0 0 3px #fff;
   border-radius: 0.22rem;
   pointer-events: none;
+}
+
+.native-editor .native-canvas[data-tool="select"] .native-bead[aria-pressed="true"] {
+  cursor: grab;
+  touch-action: none;
 }
 
 .native-bead[aria-pressed="true"]:focus-visible::after {

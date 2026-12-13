@@ -24,6 +24,9 @@ All gestures use the corrected synthetic pilot at Standard cell size with 38 Des
 | Connected fill | Click unassigned `1:1` with the connected fill tool and Swatch B. | All 3,564 physical beads are assigned B. |
 | Small motif | Designate A as background and select a three-bead seam component at offset 2. Shift-click a member to remove it. | Exactly the three seeded IDs are selected, then the selection is empty. |
 | Large motif | Fill with B, assign A to `1:5`, designate A as background, and click `1:1`. Shift-click the same position. | All 3,455 eligible positions are selected, then the selection is empty. |
+| Small motif drag | Move a three-bead L at `5:10` 45 columns right. | The three source beads are cleared, the exact landing is selected, and one A becomes B. |
+| Large motif drag | Move a 24 × 60 rectangle starting at `5:10` 24 columns right, overlapping its source. | All 1,440 selected beads retain their rectangle. Only vacated positions clear, and one A becomes B. |
+| Multi-selected motif drag | Duplicate two separate 10 × 25 rectangles starting at `5:10` and `17:10` 35 columns right. | Both source rectangles remain and the exact 500 copied positions are selected. One A becomes B. |
 
 For drags, the runner reports browser-side pointer-down to pointer-up duration, requested and delivered move counts, and the p50, p95, and maximum gaps between consecutive browser animation callbacks through the first callback after release. The optional Seam Offset count records distinct slider readout values seen by those callbacks and can skip values between callbacks. The intervals reflect input pacing, browser scheduling, and host load. Presented frame, GPU, and physical input-to-display latency measurements require separate instrumentation.
 
@@ -31,7 +34,7 @@ Click samples run from the captured click event to the first animation callback 
 
 A correctness failure exits the command with an error. Timing values are informational. The deterministic browser regressions remain part of `npm run verify`.
 
-When #44 adds motif movement, add its concrete fixture setup, gesture, and position assertions alongside the existing workloads in the [runner](../tests/native-interactions.benchmark.mjs). Reuse the fresh-page setup and drag measurement.
+The motif drag workloads seed the pilot through the editable backup UI, designate A as background, and use Unassigned for restoration. They deliver 45 pointer moves at Seam Offset 0 and report how many animation callbacks observed a visible preview. Fixture seeding and selection happen before measuring. The runner checks the full committed set of B assignments and selected Position IDs after release. [Benchmark runner](../tests/native-interactions.benchmark.mjs)
 
 ## Baseline on the current editor
 
@@ -104,3 +107,38 @@ Compared base `579921359750629c20d22b9eb9340930b56b1483` with the reviewed worki
 | Production | 3,455-position motif | — | 102.7 (102.4–106.9) | 74.7 (73.9–77.4) |
 
 The paint and Seam Offset p95 values stayed within the baseline ranges. Every measured run delivered its requested pointer moves and passed its assignment and shifted hit-target checks. Connected fill assigned all 3,564 physical beads, with overlapping click timing ranges on both builds. The motif workloads selected exactly the expected positions, and Shift-click cleared each selection. [Issue #62 checkpoint](pilot-pattern-geometry.md#issue-62-implementation-checkpoint)
+
+## Issue #63 motif placement comparison
+
+Compared isolated base `2769303b57f48d1c766be5e92f3db0539d612d6e` and the reviewed working tree on the #53 benchmark machine. Both used Ubuntu 24.04 on WSL2, Intel Core i7-8700K, Node 24.18.0, Vite 8.3.8, and headless Chromium 156.0.8078.4. Both used a 1920 × 1080 viewport at device scale 1, with one warmup and three measured runs per build and workload. The new drag workloads have their first baseline here.
+
+| Build | Existing drag | Median p95 interval and range in ms, base → reviewed | Worst interval in ms, base → reviewed | Gesture duration range in s, base → reviewed |
+| --- | --- | ---: | ---: | ---: |
+| Development | Ordinary paint | 16.7 (16.7–16.8) → 16.7 (16.7–16.7) | 33.4 → 16.8 | 1.234–1.398 → 1.234–1.334 |
+| Development | Linked paint | 16.7 (16.7–16.8) → 16.7 (16.7–16.8) | 16.8 → 33.4 | 0.475–0.511 → 0.507–0.510 |
+| Development | Seam Offset | 50.1 (50.1–50.1) → 50.1 (50.1–50.1) | 116.7 → 116.7 | 6.528–6.611 → 6.545–6.613 |
+| Production | Ordinary paint | 16.7 (16.7–16.8) → 16.8 (16.7–16.8) | 16.8 → 16.8 | 0.757–0.776 → 0.758–0.762 |
+| Production | Linked paint | 16.8 (16.7–16.8) → 16.7 (16.7–16.8) | 16.8 → 16.8 | 0.459–0.462 → 0.461–0.462 |
+| Production | Seam Offset | 33.4 (33.4–33.4) → 33.4 (33.4–33.4) | 83.4 → 66.6 | 4.474–4.560 → 4.220–4.369 |
+
+| Build | Existing click | Median click-to-frame and range in ms, base → reviewed | Median Shift-click and range in ms, base → reviewed |
+| --- | --- | ---: | ---: |
+| Development | Connected fill | 285.0 (278.7–287.8) → 297.1 (294.1–302.9) | — |
+| Development | 3-position motif selection | 15.9 (15.4–16.8) → 16.6 (16.6–17.2) | 11.7 (10.9–12.1) → 13.5 (13.0–13.8) |
+| Development | 3,455-position motif selection | 148.5 (144.7–148.8) → 148.9 (147.8–158.0) | 108.4 (106.2–134.9) → 133.8 (116.5–153.8) |
+| Production | Connected fill | 100.3 (99.1–101.7) → 93.7 (89.5–95.9) | — |
+| Production | 3-position motif selection | 9.2 (8.6–9.9) → 8.7 (8.7–8.8) | 5.8 (5.8–6.1) → 5.2 (5.1–5.3) |
+| Production | 3,455-position motif selection | 107.0 (107.0–107.2) → 112.1 (111.6–115.2) | 79.0 (78.6–81.1) → 78.4 (78.4–78.8) |
+
+| Build | New motif drag | Median p95 interval and range in ms | Worst interval in ms | Gesture duration range in s | Frames with visible preview |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Development | 3-position move | 16.8 (16.7–16.8) | 16.8 | 0.772–0.788 | 45–45 |
+| Development | 1,440-position overlapping move | 16.7 (16.7–16.8) | 16.8 | 0.806–0.807 | 46–46 |
+| Development | 500-position two-motif duplicate | 16.7 (16.7–16.8) | 16.8 | 0.825–0.828 | 46–46 |
+| Production | 3-position move | 16.7 (16.7–16.8) | 16.8 | 0.749–0.750 | 44–44 |
+| Production | 1,440-position overlapping move | 16.7 (16.7–16.8) | 16.8 | 0.768–0.778 | 45–45 |
+| Production | 500-position two-motif duplicate | 16.7 (16.7–16.8) | 16.8 | 0.769–0.772 | 45–45 |
+
+All measured runs delivered their requested pointer moves and passed the geometry, hit-target, selection, and committed assignment checks. Every new drag preview was visible during the gesture, and each landing selected exactly the expected IDs. Both builds kept existing paint and Seam Offset median p95 intervals within 0.1 ms of the isolated base, in line with the established #53 frame-interval baseline. The initial implementation pass had a development Seam Offset median of 66.6 ms. The reviewed pass returned to 50.1 ms.
+
+Connected fill was 12.1 ms slower in development and 6.6 ms faster in production. A focused repeat of the 3,455-position selection workload used the same warmup and three measured runs per build and revision. The development click median went from 164.2 to 158.8 ms and Shift-click from 105.2 to 117.5 ms. The production click median went from 105.0 to 118.9 ms and Shift-click from 74.4 to 86.4 ms. Across both passes, development Shift-click rose by 12.3–25.4 ms and production initial selection rose by 5.1–13.9 ms. All selection and deselection checks passed. [Issue #63 checkpoint](pilot-pattern-geometry.md#issue-63-implementation-checkpoint)
