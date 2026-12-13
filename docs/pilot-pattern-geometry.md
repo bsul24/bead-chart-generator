@@ -185,3 +185,21 @@ Focused domain and Chromium regressions cover overlapping movement and duplicati
 **Spec review.** The effective Restore with value uses the available Swatches for the control and the drag, including after Undo. The preview marks changed assignments inside and outside the source footprint, including in blocked previews. The alternate compensation case remains for product review.
 
 The reviewed implementation, focused tests and benchmark remain in the working tree. `npm run verify` passed 177 unit tests, 58 Chromium tests, lint, the production build and the glyph check. The isolated base and reviewed editor passed the full development and production interaction benchmarks. The standards and spec fixes passed focused Chromium verification and follow-up review. The open product check is the ambiguous drop on alternate V1 compensation geometry. [Benchmark results](interaction-benchmark.md#issue-63-motif-placement-comparison)
+
+## Issue #67 implementation checkpoint
+
+Base SHA `382c04557dab25a983f7dd96512f6f0ba8710e77`. The working tree was clean at handoff. This slice consolidates the selection rules documented in #62 and #63. [Approved issue #67](https://github.com/bsul24/bead-chart-generator/issues/67)
+
+| Event | Transition and visible result |
+| --- | --- |
+| Activate a position | Resolve its component against current assignments and background choices. Plain activation replaces or clears the footprint. Shift activation adds or removes a component. An armed Duplicate survives a plain activation of the identical footprint and a Shift activation with no component. |
+| Change a background choice | Clear selection and Duplicate. Reconcile the Restore with choice and keep both history branches. |
+| Commit an edit, Undo, or Redo | If the assignment revision advances or the geometry changes, clear selection and Duplicate. Keep background and restoration choices. Save, view changes, visual edits, and no-ops preserve the footprint and arming. |
+| Choose Restore with, or change its Swatch availability | Keep the footprint and arming. If the chosen letter is unavailable, show Unassigned while retaining the underlying choice. A move prepared with a different effective restoration letter expires. |
+| Replace the editing session | Reset selection, Duplicate, background, and restoration choices. |
+| Cancel, block, or fully clip a drag | Keep the footprint and arming available for retry. |
+| Release an accepted placement | Publish the committed Pattern with the exact landed IDs and disarm Duplicate. Create one history entry for a changed Pattern. Keep Undo and Redo for a footprint-only landing. Ignore a placement prepared for stale inputs. |
+
+The working tree contains the uncommitted implementation and review fixes. Spec review led to one Duplicate eligibility query for the button and arming transition. Standards review clarified the preview type and the restoration lifecycle. Follow-up review checked selection and cancellation across paint, fill, linked recoloring, Undo and Redo, saves, session replacement, and view changes.
+
+The focused run passed 20 tests across the transition, session, and placement modules. `npm run verify` passed 184 unit tests, 58 Chromium regressions, lint, the production build, and the glyph check. Both full benchmark runs and the filtered repeats passed. The runner also rejected an unknown workload name with the available names in the error. Spec and standards follow-up found no open implementation findings. The changes are ready for human review. [Benchmark results](interaction-benchmark.md#issue-67-selection-transition-comparison)

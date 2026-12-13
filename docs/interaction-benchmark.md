@@ -10,6 +10,14 @@ npm run benchmark:interactions
 
 The command builds fresh production assets, then runs against Vite development and Vite preview in sequence. Each build uses the Playwright-pinned Chromium in headless mode at 1920 × 1080 CSS pixels and device scale 1. Each gesture gets one warmup and three measured runs. Every run creates a fresh browser context and Pattern through the editor. Page load, fixture setup, and correctness checks are outside the timing window.
 
+Pass one or more workload names to repeat specific gestures with the same setup, build modes, measurements, and correctness checks.
+
+```sh
+npm run benchmark:interactions -- selectLargeMotif dragMultiSelectedMotifs
+```
+
+Use `dragPaint`, `dragLinkedPaint`, `dragSeamOffset`, `clickConnectedFill`, `selectSmallMotif`, `selectLargeMotif`, `dragSmallMotif`, `dragLargeMotif`, or `dragMultiSelectedMotifs`. Unknown names exit with an error. Supplying no names runs all workloads.
+
 Keep the per-run output and record the before and after revision or working tree diff. Use the same runner, browser version, display settings, and machine under comparable load. Compare the same workload and build mode across revisions. Compare the median of the three per-run p95 values and inspect their range, max intervals, gesture duration, and input counts for run-to-run variation. Repeat both runs when their ranges overlap or the machine was busy.
 
 ## Workloads and checks
@@ -142,3 +150,53 @@ Compared isolated base `2769303b57f48d1c766be5e92f3db0539d612d6e` and the review
 All measured runs delivered their requested pointer moves and passed the geometry, hit-target, selection, and committed assignment checks. Every new drag preview was visible during the gesture, and each landing selected exactly the expected IDs. Both builds kept existing paint and Seam Offset median p95 intervals within 0.1 ms of the isolated base, in line with the established #53 frame-interval baseline. The initial implementation pass had a development Seam Offset median of 66.6 ms. The reviewed pass returned to 50.1 ms.
 
 Connected fill was 12.1 ms slower in development and 6.6 ms faster in production. A focused repeat of the 3,455-position selection workload used the same warmup and three measured runs per build and revision. The development click median went from 164.2 to 158.8 ms and Shift-click from 105.2 to 117.5 ms. The production click median went from 105.0 to 118.9 ms and Shift-click from 74.4 to 86.4 ms. Across both passes, development Shift-click rose by 12.3–25.4 ms and production initial selection rose by 5.1–13.9 ms. All selection and deselection checks passed. [Issue #63 checkpoint](pilot-pattern-geometry.md#issue-63-implementation-checkpoint)
+
+## Issue #67 selection transition comparison
+
+Compared clean base `382c04557dab25a983f7dd96512f6f0ba8710e77` with the uncommitted implementation on the same Ubuntu 24.04 WSL2 machine with an Intel Core i7-8700K, Node 24.18.0, Vite 8.3.8, and headless Chromium 156.0.8078.4. Both full runs used a 1920 × 1080 viewport at device scale 1, with one warmup and three measured runs per build and workload. The full comparison below captures the implementation before the review follow-up that unified the Duplicate eligibility query and renamed the drag preview type.
+
+| Build | Drag workload | Median p95 frame interval and run range in ms, before → after | Worst frame interval in ms, before → after | Gesture duration range in s, before → after |
+| --- | --- | ---: | ---: | ---: |
+| Development | dragPaint | 16.7 (16.7–16.8) → 16.7 (16.7–16.8) | 16.8 → 16.8 | 0.977–1.101 → 1.009–1.332 |
+| Development | dragLinkedPaint | 16.8 (16.7–16.8) → 16.7 (16.7–16.7) | 16.8 → 16.7 | 0.478–0.510 → 0.477–0.494 |
+| Development | dragSeamOffset | 50.1 (50.1–50.1) → 50.1 (50.1–66.7) | 83.3 → 116.6 | 6.325–6.396 → 6.405–7.144 |
+| Development | dragSmallMotif | 16.7 (16.7–16.8) → 16.7 (16.7–16.7) | 16.8 → 16.8 | 0.773–0.801 → 0.754–0.787 |
+| Development | dragLargeMotif | 16.7 (16.7–16.8) → 16.7 (16.7–16.8) | 16.8 → 16.8 | 0.774–0.839 → 0.790–0.808 |
+| Development | dragMultiSelectedMotifs | 16.7 (16.7–16.8) → 16.8 (16.8–16.8) | 16.8 → 16.8 | 0.827–0.843 → 0.809–0.825 |
+| Production | dragPaint | 16.8 (16.7–16.8) → 16.7 (16.7–16.7) | 16.8 → 16.8 | 0.758–0.759 → 0.758–0.759 |
+| Production | dragLinkedPaint | 16.8 (16.8–16.8) → 16.7 (16.7–16.8) | 16.8 → 16.8 | 0.460–0.463 → 0.461–0.478 |
+| Production | dragSeamOffset | 33.4 (33.4–33.4) → 33.4 (33.4–33.4) | 66.7 → 83.3 | 4.439–4.870 → 4.318–4.402 |
+| Production | dragSmallMotif | 16.7 (16.7–16.7) → 16.8 (16.7–16.8) | 16.8 → 16.8 | 0.748–0.750 → 0.745–0.750 |
+| Production | dragLargeMotif | 16.7 (16.7–16.8) → 16.7 (16.7–16.7) | 16.8 → 16.8 | 0.767–0.767 → 0.767–0.772 |
+| Production | dragMultiSelectedMotifs | 16.7 (16.7–16.7) → 16.8 (16.7–16.8) | 16.8 → 16.8 | 0.771–0.786 → 0.770–0.773 |
+
+| Build | Click workload | Median click-to-frame and run range in ms, before → after | Median Shift-click and run range in ms, before → after |
+| --- | --- | ---: | ---: |
+| Development | clickConnectedFill | 299.1 (288.2–327.4) → 298.1 (275.6–361.1) | — |
+| Development | selectSmallMotif | 9.8 (9.7–11.3) → 11.2 (10.2–16.5) | 7.1 (6.8–12.4) → 12.6 (6.9–13.8) |
+| Development | selectLargeMotif | 174.1 (170.0–184.9) → 159.1 (156.1–177.3) | 108.7 (106.9–120.5) → 118.8 (106.6–123.6) |
+| Production | clickConnectedFill | 95.0 (94.3–100.1) → 97.1 (96.7–101.2) | — |
+| Production | selectSmallMotif | 8.6 (8.4–9.3) → 8.5 (8.1–8.9) | 5.7 (5.7–6.1) → 5.3 (5.3–5.4) |
+| Production | selectLargeMotif | 116.5 (108.4–117.0) → 118.8 (117.7–121.1) | 80.1 (77.9–82.4) → 88.7 (82.1–90.6) |
+
+Both full runs passed all 54 measured samples and their warmups. Each measured drag delivered every requested input. The existing checks passed for committed assignments, shifted hit targets, selection and deselection, visible drag previews, and exact landing footprints. Median p95 intervals stayed within 0.1 ms on both builds. Development Seam Offset had a longer duration range and a larger maximum gap.
+
+The focused repeat used the same workload filter on the isolated base and the reviewed working tree for the five motif workloads. Both runs passed all 30 measured samples and their warmups.
+
+| Build | Drag workload | Median p95 frame interval and run range in ms, before → after | Worst frame interval in ms, before → after | Gesture duration range in s, before → after |
+| --- | --- | ---: | ---: | ---: |
+| Development | dragSmallMotif | 16.8 (16.8–16.8) → 16.8 (16.7–16.8) | 16.8 → 16.8 | 0.755–0.789 → 0.753–0.787 |
+| Development | dragLargeMotif | 16.8 (16.7–16.8) → 16.7 (16.7–16.8) | 16.8 → 16.8 | 0.790–0.806 → 0.804–0.806 |
+| Development | dragMultiSelectedMotifs | 16.7 (16.7–16.7) → 16.7 (16.7–16.8) | 16.8 → 16.8 | 0.810–0.843 → 0.793–0.826 |
+| Production | dragSmallMotif | 16.7 (16.7–16.8) → 16.7 (16.7–16.8) | 16.8 → 16.8 | 0.749–0.749 → 0.749–0.750 |
+| Production | dragLargeMotif | 16.8 (16.7–16.8) → 16.7 (16.7–16.8) | 16.8 → 16.8 | 0.766–0.768 → 0.768–0.779 |
+| Production | dragMultiSelectedMotifs | 16.7 (16.7–16.8) → 16.7 (16.7–16.8) | 16.8 → 16.8 | 0.771–0.773 → 0.772–0.773 |
+
+| Build | Click workload | Median click-to-frame and run range in ms, before → after | Median Shift-click and run range in ms, before → after |
+| --- | --- | ---: | ---: |
+| Development | selectSmallMotif | 16.9 (9.7–19.6) → 10.4 (9.9–17.0) | 13.2 (6.5–13.5) → 7.5 (6.8–12.5) |
+| Development | selectLargeMotif | 157.0 (154.5–165.6) → 175.9 (156.3–184.6) | 120.9 (119.2–125.5) → 110.3 (109.5–116.9) |
+| Production | selectSmallMotif | 12.0 (8.5–15.9) → 8.7 (7.9–9.4) | 8.2 (5.7–9.4) → 5.2 (5.2–5.6) |
+| Production | selectLargeMotif | 118.9 (107.8–121.8) → 122.6 (122.5–123.2) | 83.4 (76.7–84.6) → 85.1 (84.8–85.8) |
+
+The focused drag p95 medians again stayed within 0.1 ms. For the 3,455-position motif, the direction of the timing change reversed between passes in development. In production the initial click median increased by 2.3 ms in the full run and 3.7 ms in the repeat. The Shift-click median increased by 8.6 ms in the full run and 1.7 ms in the repeat. [Issue #67 checkpoint](pilot-pattern-geometry.md#issue-67-implementation-checkpoint)
