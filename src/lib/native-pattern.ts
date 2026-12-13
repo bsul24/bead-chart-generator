@@ -98,22 +98,6 @@ export function fillNativePattern(pattern: NativePattern, letter: string): Nativ
   return { ...pattern, paint, indicatorBeadLetter: letter };
 }
 
-export function getNativeStringingRows(pattern: NativePattern) {
-  return pattern.geometry.designRows.map(({ slots }) => slots.flatMap((slot) =>
-    slot.role === "skipped-stitch" ? [] : [{ ...slot, beadLetter: getPositionBeadLetter(pattern, slot) }],
-  ));
-}
-
-export function getNativeStringingQuantities(pattern: NativePattern) {
-  const quantities: Record<string, number> = {};
-  for (const row of getNativeStringingRows(pattern)) {
-    for (const { beadLetter } of row) {
-      if (beadLetter) quantities[beadLetter] = (quantities[beadLetter] ?? 0) + 1;
-    }
-  }
-  return quantities;
-}
-
 export function fillConnectedArea(pattern: NativePattern, id: PositionId, letter: string): NativePattern {
   if (!Object.hasOwn(pattern.swatches, letter)) return pattern;
   if (getLinkedColorPositions(pattern.geometry).has(id)) return setLinkedColorSwatch(pattern, letter);

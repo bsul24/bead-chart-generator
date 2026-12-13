@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { NativePattern } from "../types/pattern";
-import { createPilotPattern, getNativeStringingRows, paintNativePosition, setNativeSwatch } from "./native-pattern";
+import { deriveNativeArtwork } from "./native-artwork";
+import { createPilotPattern, paintNativePosition, setNativeSwatch } from "./native-pattern";
 import { parseNativeBackup, serializeNativeBackup } from "./native-pattern-library";
 import { isLegacyPilotGeometry } from "./pilot-pattern-geometry";
 
@@ -25,7 +26,7 @@ test("legacy backup eligibility uses exact geometry and the original marker", ()
     format, version: 1, pattern: { ...pattern, geometry: { dimensions, designRows, firstRowMarkerId } },
   }));
   expect(isLegacyPilotGeometry(legacy.geometry)).toBe(true);
-  expect(getNativeStringingRows(legacy).flat()).toHaveLength(3563);
+  expect(deriveNativeArtwork(legacy).rows.flatMap(row => row.beads)).toHaveLength(3563);
   const other = { ...legacy, geometry: { ...legacy.geometry, firstRowMarkerId: "1:3" } } satisfies NativePattern;
   const backup = serializeNativeBackup({ revision: "saved", version: 1, pattern: other });
   expect(JSON.parse(backup).version).toBe(1);
