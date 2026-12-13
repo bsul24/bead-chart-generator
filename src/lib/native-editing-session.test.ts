@@ -153,3 +153,41 @@ test("bead assignment revisions advance through edits and history, independently
   const linkedOnly = commitNativeEdit(assignmentRedo, (pattern) => ({ ...pattern, indicatorBeadLetter: "A" }));
   expect(linkedOnly.beadAssignmentRevision).toBe(assignmentRedo.beadAssignmentRevision + 1);
 });
+
+test("settings-only edits participate in history and a captured save without changing bead assignment revisions", () => {
+  const opened = createNativeEditingSession(1, mixed, savedRevision(mixed, "original"));
+  const firstSettings = {
+    ...mixed.artworkSettings,
+    visualPreview: { ...mixed.artworkSettings.visualPreview, beadWidth: 8.1 },
+  };
+  const applied = commitNativeEdit(opened, (pattern) => ({ ...pattern, artworkSettings: firstSettings }));
+  expect(isNativeSessionDirty(applied)).toBe(true);
+  expect(applied.pattern.artworkSettings).not.toBe(firstSettings);
+  expect(() => commitNativeEdit(applied, (pattern) => ({
+    ...pattern, artworkSettings: {
+      ...pattern.artworkSettings, visualPreview: { ...pattern.artworkSettings.visualPreview, beadHeight: 30 },
+    },
+  }))).toThrow("invalid Visual Preview dimensions");
+  expect(applied.beadAssignmentRevision).toBe(opened.beadAssignmentRevision);
+
+  const undone = undoNativeEdit(applied);
+  expect(isNativeSessionDirty(undone)).toBe(false);
+  expect(undone.beadAssignmentRevision).toBe(opened.beadAssignmentRevision);
+  const equivalent = commitNativeEdit(undone, (pattern) => ({
+    ...pattern, artworkSettings: structuredClone(pattern.artworkSettings),
+  }));
+  expect(equivalent).toBe(undone);
+  const redone = redoNativeEdit(equivalent);
+  expect(redone.pattern.artworkSettings).toEqual(firstSettings);
+  expect(redone.beadAssignmentRevision).toBe(opened.beadAssignmentRevision);
+
+  const [saving, request] = beginNativeSave(redone);
+  const latest = commitNativeEdit(saving, (pattern) => ({
+    ...pattern, artworkSettings: { ...pattern.artworkSettings, row38Format: "broken-out" },
+  }));
+  const saved = completeNativeSave(latest, request, { saved: savedRevision(request.pattern, "settings") });
+  expect(saved.saved?.pattern.artworkSettings).toEqual(firstSettings);
+  expect(saved.pattern.artworkSettings.row38Format).toBe("broken-out");
+  expect(isNativeSessionDirty(saved)).toBe(true);
+  expect(isNativeSessionDirty(undoNativeEdit(saved))).toBe(false);
+});

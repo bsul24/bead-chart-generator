@@ -1953,6 +1953,11 @@ test("two named native Patterns reopen after a browser restart, independently of
   await page.getByLabel("Indicator Bead Swatch").selectOption("A");
   await page.getByRole("checkbox", { name: "Show First-Row Marker" }).uncheck();
   await page.getByRole("button", { name: "Save Pattern", exact: true }).click();
+  const backup = JSON.parse(await (await downloadNativeBackup(page)).contents);
+  backup.pattern.artworkSettings = customizedNativeArtworkSettings;
+  await page.getByRole("button", { name: "Restore a backup" }).click();
+  await chooseNativeBackup(page, backup);
+  await page.getByRole("button", { name: "Replace saved Pattern" }).click();
   await page.getByRole("button", { name: "Create another Pattern" }).click();
   await create("Evening sky");
   await addSwatch("#abc");
@@ -1973,6 +1978,8 @@ test("two named native Patterns reopen after a browser restart, independently of
   assert.equal(await nativeColor(reopened, "35:34"), "Bead Letter A");
   assert.match(await nativeSlot(reopened, "35:35").getAttribute("aria-label"), /Skipped Stitch/);
   assert.equal(await nativeSlot(reopened, "1:2").evaluate((node) => getComputedStyle(node, "::before").backgroundColor), "rgb(187, 34, 85)");
+  const reopenedBackup = JSON.parse(await (await downloadNativeBackup(reopened)).contents);
+  assert.deepEqual(reopenedBackup.pattern.artworkSettings, customizedNativeArtworkSettings);
   const marker = reopened.getByRole("checkbox", { name: "Show First-Row Marker" });
   assert.equal(await marker.isChecked(), false);
   await marker.check();
@@ -2231,6 +2238,16 @@ async function downloadNativeBackup(page) {
   return { name: download.suggestedFilename(), contents: readFile(await download.path(), "utf8") };
 }
 
+const customizedNativeArtworkSettings = {
+  visualPreview: { beadWidth: 8.2, beadHeight: 12.4, showColumnRulers: false },
+  row38Format: "broken-out",
+  chartLayout: {
+    groupWidth: 63, groupHeight: 35, groupLabelFontSize: 17, groupGap: 6,
+    continuationGap: 7, rowGap: 20, margin: 8,
+  },
+  sectionSettings: { rowsPerSection: 4, mergeFinalPartialSection: false },
+};
+
 test("a versioned backup recovers the requested saved revision in a fresh browser profile", async (t) => {
   const page = await openNativePainting(t);
   await nativeSlot(page, "1:3").click();
@@ -2254,10 +2271,21 @@ test("a versioned backup recovers the requested saved revision in a fresh browse
   assert.deepEqual(backup.pattern.geometry.terminalPlacement, { id: "38:96", latticeRow: 39, latticeSlot: 95 });
   assert.equal(backup.pattern.showFirstRowMarker, false);
 
-  const recovered = await browser.newPage();
-  t.after(() => recovered.close());
-  recovered.setDefaultTimeout(4000);
-  await recovered.goto(url);
+  const defaults = backup.pattern.artworkSettings;
+  assert.deepEqual(defaults.visualPreview, { beadWidth: 8.43364, beadHeight: 12.74252, showColumnRulers: true });
+  assert.equal(defaults.row38Format, "combined");
+  assert.deepEqual(defaults.sectionSettings, { rowsPerSection: 7, mergeFinalPartialSection: true });
+  backup.pattern.artworkSettings = customizedNativeArtworkSettings;
+
+  const recovered = await openPattern(t);
+  const importRows = recovered.getByLabel("Crochet Rows per Stringing Section");
+  const importMerge = recovered.getByLabel("Merge final partial section");
+  const importWidth = recovered.getByRole("spinbutton", { name: "Bead Group width", exact: true });
+  await importRows.fill("2");
+  await importMerge.uncheck();
+  await recovered.getByText("Chart Layout", { exact: true }).click();
+  await importWidth.fill("57");
+  await importWidth.press("Enter");
   await recovered.getByRole("button", { name: "Native Pattern editor", exact: true }).click();
   assert.equal(await recovered.getByLabel("Saved Pattern", { exact: true }).count(), 0);
   await recovered.getByRole("button", { name: "Restore a backup" }).click();
@@ -2275,6 +2303,24 @@ test("a versioned backup recovers the requested saved revision in a fresh browse
   await openSavedNative(recovered, "Canvas test");
   assert.equal(await nativeColor(recovered, "1:3"), "Bead Letter B");
   assert.equal(await nativeColor(recovered, "38:96"), "Bead Letter B");
+  const save = recovered.getByRole("button", { name: "Save Pattern", exact: true });
+  await recovered.getByRole("checkbox", { name: "Show First-Row Marker" }).check();
+  await save.click();
+  const reopened = JSON.parse(await (await downloadNativeBackup(recovered)).contents);
+  assert.deepEqual(reopened.pattern.artworkSettings, customizedNativeArtworkSettings);
+  assert.equal(reopened.pattern.showFirstRowMarker, true);
+
+  await recovered.getByRole("button", { name: "Create another Pattern" }).click();
+  await recovered.getByLabel("Pattern name").fill("Fresh after custom settings");
+  await recovered.getByRole("button", { name: "Create Pattern", exact: true }).click();
+  await save.click();
+  const fresh = JSON.parse(await (await downloadNativeBackup(recovered)).contents);
+  assert.deepEqual(fresh.pattern.artworkSettings, defaults);
+  await recovered.getByRole("button", { name: "Import workspace", exact: true }).click();
+  assert.equal(await importRows.inputValue(), "2");
+  assert.equal(await importMerge.isChecked(), false);
+  await recovered.getByText("Chart Layout", { exact: true }).click();
+  assert.equal(await importWidth.inputValue(), "57");
 });
 
 test("V1 and V2 restore mixed final-row colors until a linked edit is explicitly saved", async (t) => {
@@ -2403,6 +2449,11 @@ test("invalid and canceled restores preserve the editor, and a name collision of
   assert.match(await page.getByRole("alert").textContent(), /invalid positions.*Choose another/);
   await chooseNativeBackup(page, backup);
   await replace.waitFor();
+  await chooseNativeBackup(page, { ...backup, pattern: { ...backup.pattern, artworkSettings: null } });
+  assert.match(await page.getByRole("alert").textContent(), /artwork settings.*Choose another/);
+  assert.equal(await replace.count(), 0);
+  assert.equal(await copy.count(), 0);
+  await chooseNativeBackup(page, backup);
   page.once("dialog", (dialog) => dialog.dismiss());
   await replace.click();
   await cancel.click();
@@ -2418,6 +2469,7 @@ test("invalid and canceled restores preserve the editor, and a name collision of
   revisedBackup.version = 1;
   delete revisedBackup.pattern.geometry.terminalPlacement;
   revisedBackup.pattern.geometry.designRows.at(-1).slots.pop();
+  revisedBackup.pattern.artworkSettings = customizedNativeArtworkSettings;
   revisedBackup.pattern.paint = { "1:5": "A" };
   revisedBackup.pattern.geometry.designRows[0].slots[0].role = "skipped-stitch";
   await chooseNativeBackup(page, revisedBackup);
@@ -2447,11 +2499,18 @@ test("invalid and canceled restores preserve the editor, and a name collision of
   assert.equal(await nativeColor(page, "1:5"), "Unassigned");
 
   await restore.click();
-  await chooseNativeBackup(page, revisedBackup);
+  const updatedSettings = {
+    ...customizedNativeArtworkSettings,
+    visualPreview: { ...customizedNativeArtworkSettings.visualPreview, beadWidth: 8.5 },
+  };
+  await chooseNativeBackup(page, {
+    ...revisedBackup, pattern: { ...revisedBackup.pattern, artworkSettings: updatedSettings },
+  });
   await replace.click();
   await page.getByRole("heading", { name: "Restore a Pattern backup" }).waitFor({ state: "hidden" });
   assert.equal(await nativeColor(page, "1:3"), "Unassigned");
   assert.equal(await nativeColor(page, "1:5"), "Bead Letter A");
+  assert.deepEqual(JSON.parse(await (await downloadNativeBackup(page)).contents).pattern.artworkSettings, updatedSettings);
   await openSavedNative(page, "Canvas test (2)");
   assert.equal(await nativeColor(page, "1:5"), "Bead Letter A");
   assert.equal(await nativeSlot(page, "38:96").count(), 0);
@@ -2500,6 +2559,7 @@ test("upgrading a version 1 pilot preserves its revision through cancellation, f
   const original = JSON.parse(await (await downloadNativeBackup(seed)).contents);
   original.version = 1;
   original.pattern.name = "Legacy pilot";
+  original.pattern.artworkSettings = customizedNativeArtworkSettings;
   delete original.pattern.geometry.terminalPlacement;
   original.pattern.geometry.designRows.at(-1).slots.pop();
   delete original.pattern.paint["38:96"];
@@ -2595,6 +2655,7 @@ test("upgrading a version 1 pilot preserves its revision through cancellation, f
   assert.deepEqual(mixed.patterns[0], { revision, version: 1, pattern });
   const corrected = JSON.parse(await (await downloadNativeBackup(page)).contents);
   assert.equal(corrected.version, 2);
+  assert.deepEqual(corrected.pattern.artworkSettings, customizedNativeArtworkSettings);
   assert.equal(corrected.pattern.paint["38:96"], undefined);
   assert.deepEqual(corrected.pattern.geometry.designRows.slice(0, -1), pattern.geometry.designRows.slice(0, -1));
   assert.deepEqual(corrected.pattern.geometry.designRows.at(-1).slots.slice(0, -1), pattern.geometry.designRows.at(-1).slots);

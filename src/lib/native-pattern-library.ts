@@ -1,4 +1,5 @@
 import type { NativePattern, NativePatternGeometry, PositionId, TerminalPlacement } from "../types/pattern";
+import { createDefaultNativeArtworkSettings, readNativeArtworkSettings } from "./native-artwork-settings";
 import { nativeBeadLetters } from "./native-pattern";
 import { isLegacyPilotGeometry, pilotPatternGeometry } from "./pilot-pattern-geometry";
 
@@ -107,7 +108,10 @@ function readPattern(value: unknown, version: FormatVersion): NativePattern {
   }
   if (assignments.size) throw new Error("The Pattern assigns colors to invalid positions.");
 
-  return { name: value.name, geometry, swatches, paint, indicatorBeadLetter, showFirstRowMarker: value.showFirstRowMarker };
+  const artworkSettings = Object.hasOwn(value, "artworkSettings")
+    ? readNativeArtworkSettings(value.artworkSettings)
+    : createDefaultNativeArtworkSettings();
+  return { name: value.name, geometry, swatches, paint, indicatorBeadLetter, showFirstRowMarker: value.showFirstRowMarker, artworkSettings };
 }
 
 function readLibrary(): { version: FormatVersion; patterns: SavedNativePattern[] } {
@@ -170,7 +174,12 @@ export function saveNativePattern(pattern: NativePattern, options: SaveOptions =
       throw new NativePatternConflict("A saved Pattern with this name changed or already exists.");
     }
 
-    const saved: SavedNativePattern = { revision: crypto.randomUUID(), version: pattern.geometry.terminalPlacement ? 2 : 1, pattern };
+    const artworkSettings = readNativeArtworkSettings(pattern.artworkSettings);
+    const saved: SavedNativePattern = {
+      revision: crypto.randomUUID(),
+      version: pattern.geometry.terminalPlacement ? 2 : 1,
+      pattern: { ...pattern, artworkSettings },
+    };
     const patterns = current ? library.map((entry) => entry === current ? saved : entry) : [...library, saved];
     const updated = version === 2 || saved.version === 2
       ? { version: 2, patterns }
