@@ -23,14 +23,23 @@ function getLabelGutter(rows: readonly { number: number }[]) {
 export function getPatternLabelConstraints(
   rows: readonly { number: number; groups: readonly BeadGroup[] }[],
 ): PatternLabelConstraints {
-  let widestLabel: LabelConstraint | undefined;
+  return getLabelConstraints(rows, group => {
+    const ordinary = formatBeadGroupLabel(group);
+    const indicator = formatBeadGroupLabel(group, group.color);
+    return ordinary === indicator ? [ordinary] : [ordinary, indicator];
+  });
+}
 
+type ChartRow<Group> = { number: number; groups: readonly Group[] };
+
+export function getLabelConstraints<Group>(
+  rows: readonly ChartRow<Group>[],
+  labelsFor: (group: Group) => readonly string[],
+): PatternLabelConstraints {
+  let widestLabel: LabelConstraint | undefined;
   for (const row of rows) {
     for (const group of row.groups) {
-      const ordinaryLabel = formatBeadGroupLabel(group);
-      const possibleIndicatorLabel = formatBeadGroupLabel(group, group.color);
-      const labels = ordinaryLabel === possibleIndicatorLabel ? [ordinaryLabel] : [ordinaryLabel, possibleIndicatorLabel];
-      for (const label of labels) {
+      for (const label of labelsFor(group)) {
         const advance = getLabelAdvance(label);
         if (!widestLabel || advance > widestLabel.advance) {
           widestLabel = { label, rowNumber: row.number, advance };
@@ -107,6 +116,15 @@ export function layoutStringingChart(
   indicatorBeadLetter?: string,
   labelGutter = getLabelGutter(section.rows),
 ) {
+  return layoutChartGroups(section, settings, labelGutter, group => formatBeadGroupLabel(group, indicatorBeadLetter));
+}
+
+export function layoutChartGroups<Group>(
+  section: StringingSection<ChartRow<Group>>,
+  settings: ChartLayoutSettings,
+  labelGutter: number,
+  labelFor: (group: Group) => string,
+) {
   const { groupWidth, groupHeight, groupGap, continuationGap, rowGap, margin } = settings;
   const groupsPerLine = getGroupsPerLine(settings, labelGutter);
   if (groupsPerLine < 1) throw new RangeError("A whole Bead Group must fit in the Stringing Chart.");
@@ -122,7 +140,7 @@ export function layoutStringingChart(
     for (let start = 0; start < row.groups.length; start += groupsPerLine) {
       const groups = row.groups.slice(start, start + groupsPerLine).map((group, index) => ({
         group,
-        label: formatBeadGroupLabel(group, indicatorBeadLetter),
+        label: labelFor(group),
         position: start + index + 1,
         x: groupLeft + index * (groupWidth + groupGap),
       }));
@@ -139,6 +157,7 @@ export function layoutStringingChart(
   const endY = bottom + chartConfig.endCueOffset;
   return {
     rows,
+    settings,
     width: chartConfig.width,
     height: endY + chartConfig.endCueHeight + margin,
     rowLabelX: groupLeft - chartConfig.rowLabelGap,
