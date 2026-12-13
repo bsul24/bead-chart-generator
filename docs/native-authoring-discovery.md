@@ -148,3 +148,20 @@ The discovery review covered all five modified files and the untracked prototype
 The [early Canva smoke test](prototypes/native-artwork-45.md#early-canva-smoke-test) passed for round-four C. Both US Letter landscape PDFs preserved the artwork, rulers, upright lettering and taper gaps visually. Export (5) retained outlined lettering and 7,339 vector drawing operations with no raster images. Export (6) embedded a 3,084 × 1,919 raster at 300 PPI with its transparency mask. Canva compatibility and vector export feasibility are confirmed. Exact presets and options remain unknown.
 
 #69 and #70 can proceed independently. Under #76, record actual production placement and export settings, inspect both regenerated artworks and verify physical print readability with Karli. Full production acceptance remains outstanding.
+
+## Issue #69 implementation checkpoint
+
+Base SHA `9eaaa6db5ebb59bd8849ba401c56f1c9538f021b`. The branch started clean. [Shared derivation #69](https://github.com/bsul24/bead-chart-generator/issues/69) · [Approved #45 decisions](#issue-45-restart-checkpoint) · [Corrected geometry and superseded terminal evidence](pilot-pattern-geometry.md#terminal-bead-evidence)
+
+| Input change | Derived result |
+| --- | --- |
+| Open, edit, undo or replace a Pattern | Derive positions, structural groups, missing IDs and quantities together from the supplied immutable Pattern. Read mixed assignments as saved until a linked edit replaces them. |
+| Leave a bead unassigned or open the known legacy pilot | Keep the available positions and Partial totals. Report missing colors separately from the legacy geometry requiring upgrade. |
+| Complete coloring | Show exact totals. Only a complete saved revision can supply final artwork. Later working edits leave the captured result intact. |
+| Change marker visibility or Seam Offset | Visibility controls isolation of the same marker ID. Seam Offset has no input to derivation. |
+
+[Shared derivation](../src/lib/native-artwork.ts) replaces the two standalone native traversal and counting helpers. `deriveNativeArtwork(pattern)` returns canonical rows. Each row exposes all positions with lattice coordinates for [#71](https://github.com/bsul24/bead-chart-generator/issues/71), physical beads in Stringing Order, and structural groups referencing those beads for [#72](https://github.com/bsul24/bead-chart-generator/issues/72). Row 38 presentation remains with #72. The ordinary terminal belongs to Row 38 at lattice row 39, slot 95.
+
+`deriveSavedNativeArtwork(saved)` takes the library's saved Pattern and revision together. It returns a complete result with that revision or `undefined` for Partial work. Working previews carry no revision. The future Artwork view owns checking whether the working copy matches the saved baseline.
+
+The working tree contains the uncommitted derivation, migrated callers in existing tests, new [domain tests](../src/lib/native-artwork.test.ts) and documentation. `npm run verify` passed 190 unit tests, 58 Chromium tests, lint, the production build and the generated glyph check. After review strengthened canonical identity and mixed assignment assertions, all 190 unit tests, lint and build passed again. Standards and spec follow-up found no open issues. The next check is human review of the uncommitted diff.

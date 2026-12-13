@@ -1,10 +1,9 @@
 import { expect, test } from "vitest";
+import { deriveNativeArtwork } from "./native-artwork";
 import {
   createPilotPattern,
   fillConnectedArea,
   fillNativePattern,
-  getNativeStringingQuantities,
-  getNativeStringingRows,
   getPositionBeadLetter,
   paintNativePosition,
   setLinkedColorSwatch,
@@ -19,7 +18,7 @@ test("a blank pilot Pattern owns explicit geometry and keeps canonical Stringing
     stitchesAround: 95, designRowCount: 38, beadSize: "8/0", bottomDepth: 4,
   });
   expect(blank.geometry.firstRowMarkerId).toBe("1:2");
-  const blankRows = getNativeStringingRows(blank);
+  const blankRows = deriveNativeArtwork(blank).rows.map(row => row.beads);
   expect(blankRows.flat()).toHaveLength(3564);
   expect(blankRows.flat().every(({ beadLetter }) => beadLetter === undefined)).toBe(true);
 
@@ -34,9 +33,10 @@ test("a blank pilot Pattern owns explicit geometry and keeps canonical Stringing
   expect(bandIds(0).at(-1)).toBe("1:96");
   expect(bandIds(1).slice(-3)).toEqual(["2:95", "1:1", "1:2"]);
   expect(bandIds(2).slice(-2)).toEqual(["2:1", "2:2"]);
-  expect(getNativeStringingRows(painted)[0].slice(0, 3).map(({ id, beadLetter }) => [id, beadLetter]))
+  const firstRow = deriveNativeArtwork(painted).rows[0].beads;
+  expect(firstRow.slice(0, 3).map(({ id, beadLetter }) => [id, beadLetter]))
     .toEqual([["1:1", "A"], ["1:2", "B"], ["1:3", undefined]]);
-  expect(getNativeStringingRows(painted)[0].at(-1)).toMatchObject({ id: "1:96", beadLetter: "B" });
+  expect(firstRow.at(-1)).toMatchObject({ id: "1:96", beadLetter: "B" });
   expect(painted.geometry.firstRowMarkerId).toBe("1:2");
   expect(painted.geometry.designRows[0].slots.map(({ id }) => id)).toEqual(blank.geometry.designRows[0].slots.map(({ id }) => id));
 });
@@ -45,18 +45,19 @@ test("painting the Terminal Bead links 108 physical beads while preserving their
   const palette = setNativeSwatch(setNativeSwatch(createPilotPattern("Terminal"), "A", "#fff"), "B", "#a00");
   const filled = fillNativePattern(palette, "A");
   const pattern = paintNativePosition(filled, "38:96", "B");
-  expect(getNativeStringingRows(palette).at(-1)?.at(-1)).toMatchObject({ id: "38:96", beadLetter: undefined });
-  expect(getNativeStringingRows(pattern).at(-1)?.slice(-2)).toMatchObject([
+  const artwork = deriveNativeArtwork(pattern);
+  expect(deriveNativeArtwork(palette).rows.at(-1)?.beads.at(-1)).toMatchObject({ id: "38:96", beadLetter: undefined });
+  expect(artwork.rows.at(-1)?.beads.slice(-2)).toMatchObject([
     { id: "38:95", role: "indicator-bead", beadLetter: "B" },
     { id: "38:96", role: "bead", beadLetter: "B" },
   ]);
-  expect(getNativeStringingQuantities(pattern)).toEqual({ A: 3456, B: 108 });
-  const colored = getNativeStringingRows(pattern).flat().filter(({ beadLetter }) => beadLetter === "B");
+  expect(artwork.quantities).toEqual({ A: 3456, B: 108 });
+  const colored = artwork.rows.flatMap(row => row.beads).filter(({ beadLetter }) => beadLetter === "B");
   expect(colored.filter(({ role }) => role === "indicator-bead")).toHaveLength(44);
-  expect(getNativeStringingRows(pattern).at(-1)?.every(({ beadLetter }) => beadLetter === "B")).toBe(true);
+  expect(artwork.rows.at(-1)?.beads.every(({ beadLetter }) => beadLetter === "B")).toBe(true);
   expect(pattern.geometry).toBe(filled.geometry);
-  expect(getNativeStringingQuantities(filled)).toEqual({ A: 3564 });
-  expect(getNativeStringingQuantities(palette)).toEqual({});
+  expect(deriveNativeArtwork(filled).quantities).toEqual({ A: 3564 });
+  expect(deriveNativeArtwork(palette).quantities).toEqual({});
   const previewTerminal = projectNativeDesign(pattern.geometry).bands.at(-1)?.slots[0];
   expect(previewTerminal?.id).toBe("38:96");
   expect(previewTerminal && getPositionBeadLetter(pattern, previewTerminal)).toBe("B");
@@ -96,7 +97,7 @@ test("painting and filling keep Skipped Stitches locked and share one Indicator 
   expect(paintNativePosition(palette, "35:34", "C")).toBe(palette);
   const filled = fillNativePattern(palette, "A");
   const repainted = paintNativePosition(filled, "35:34", "B");
-  const rows = getNativeStringingRows(repainted);
+  const rows = deriveNativeArtwork(repainted).rows.map(row => row.beads);
   const indicators = rows.flat().filter(({ role }) => role === "indicator-bead");
 
   expect(indicators).toHaveLength(44);
@@ -104,7 +105,7 @@ test("painting and filling keep Skipped Stitches locked and share one Indicator 
   expect(indicators.filter(({ id }) => id === "38:37")).toHaveLength(1);
   expect(rows[34].find(({ id }) => id === "35:33")?.beadLetter).toBe("A");
   expect(rows[34].some(({ id }) => id === "35:35")).toBe(false);
-  const refilled = getNativeStringingRows(fillNativePattern(repainted, "A")).flat();
+  const refilled = deriveNativeArtwork(fillNativePattern(repainted, "A")).rows.flatMap(row => row.beads);
   expect(refilled.every(({ beadLetter }) => beadLetter === "A")).toBe(true);
   expect(refilled.filter(({ role }) => role === "indicator-bead")).toHaveLength(44);
 });
@@ -147,13 +148,13 @@ test("connected fill colors the linked group without flooding from remote linked
     paint: { ...filled.paint, "37:1": "A", "38:1": "A", "35:33": "A" },
   };
   const linked = fillConnectedArea(legacy, "38:96", "C");
-  expect(getNativeStringingQuantities(linked)).toEqual({ A: 2, B: 3454, C: 108 });
+  expect(deriveNativeArtwork(linked).quantities).toEqual({ A: 2, B: 3454, C: 108 });
   expect(linked.paint["37:1"]).toBe("A");
   expect(fillConnectedArea(legacy, "35:34", "C")).toEqual(linked);
   expect(fillConnectedArea(legacy, "38:1", "C")).toEqual(linked);
 
   const connected = fillConnectedArea(legacy, "37:1", "C");
-  expect(getNativeStringingQuantities(connected)).toEqual({ A: 1, B: 3454, C: 109 });
+  expect(deriveNativeArtwork(connected).quantities).toEqual({ A: 1, B: 3454, C: 109 });
   expect(connected.paint["35:33"]).toBe("A");
 });
 
