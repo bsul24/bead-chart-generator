@@ -17,7 +17,8 @@ export type NativeArtworkSettings = Readonly<{
 const columnPitch = 10;
 const rowPitch = 11;
 const stagger = columnPitch / 3;
-const angle = 31.2 * Math.PI / 180;
+export const visualPreviewLayout = { columnPitch, rowPitch, stagger, rotation: 31.2, radius: 0.75 } as const;
+const angle = visualPreviewLayout.rotation * Math.PI / 180;
 const cos = Math.cos(angle);
 const sin = Math.sin(angle);
 
@@ -41,15 +42,20 @@ function validPreviewDimensions(width: number, height: number) {
     Math.abs(dx * cos + rowPitch * sin) > width || rowPitch * cos - dx * sin > height);
 }
 
-export function readNativeArtworkSettings(value: unknown): NativeArtworkSettings {
-  if (!isRecord(value)) throw new Error("The Pattern artwork settings are invalid.");
-  const { visualPreview, row38Format, chartLayout, sectionSettings } = value;
+export function readVisualPreviewSettings(visualPreview: unknown): NativeArtworkSettings["visualPreview"] {
   if (!isRecord(visualPreview)) throw new Error("The Pattern artwork settings need Visual Preview settings.");
   const { beadWidth, beadHeight, showColumnRulers } = visualPreview;
   if (typeof beadWidth !== "number" || typeof beadHeight !== "number" ||
       !validPreviewDimensions(beadWidth, beadHeight) || typeof showColumnRulers !== "boolean") {
     throw new Error("The Pattern artwork settings have invalid Visual Preview dimensions or rulers.");
   }
+  return { beadWidth, beadHeight, showColumnRulers };
+}
+
+export function readNativeArtworkSettings(value: unknown): NativeArtworkSettings {
+  if (!isRecord(value)) throw new Error("The Pattern artwork settings are invalid.");
+  const { row38Format, chartLayout, sectionSettings } = value;
+  const visualPreview = readVisualPreviewSettings(value.visualPreview);
   if (row38Format !== "combined" && row38Format !== "broken-out") {
     throw new Error("The Pattern artwork settings have an invalid Row 38 format.");
   }
@@ -64,7 +70,7 @@ export function readNativeArtworkSettings(value: unknown): NativeArtworkSettings
     throw new Error("The Pattern artwork settings have invalid Stringing Section settings.");
   }
   return {
-    visualPreview: { beadWidth, beadHeight, showColumnRulers },
+    visualPreview,
     row38Format,
     chartLayout: layout,
     sectionSettings: {

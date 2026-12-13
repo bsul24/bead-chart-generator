@@ -5,18 +5,8 @@ import { layoutStringingChart } from "./lib/chart-layout";
 import { chartConfig, defaultChartLayoutSettings, type ChartLayoutSettings } from "./lib/chart-layout-settings";
 import { beadGroupClearance, chartTypography } from "./lib/chart-typography";
 import type { StringingSection } from "./lib/stringing-sections";
-import { getSwatch, previewPlaceholderFill } from "./lib/swatches";
+import { getLabelColor, getSwatch, previewPlaceholderFill } from "./lib/swatches";
 import type { Pattern } from "./types/pattern";
-
-function getLabelColor(fill: string): string {
-  const [red, green, blue] = [1, 3, 5].map((index) => {
-    const channel = Number.parseInt(fill.slice(index, index + 2), 16) / 255;
-    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-  });
-  const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-  // Pick the higher-contrast text color for the assigned fill.
-  return luminance > 0.179 ? "#000" : "#fff";
-}
 
 export default function StringingChart({
   section,

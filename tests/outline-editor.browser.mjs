@@ -3051,3 +3051,52 @@ test("rejects an internal protected placement and previews bottom clipping at a 
   assert.deepEqual(await motifSelectionIds(page), ["36:10", "37:11"]);
   assert.ok(await page.getByRole("button", { name: "Redo", exact: true }).isEnabled());
 });
+
+test("standalone Visual Preview keeps upright A–Z outlines inside the rotated faces at supported limits", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(url);
+  const failures = await page.evaluate(async () => {
+    const { createPilotPattern, nativeBeadLetters } = await import("/src/lib/native-pattern.ts");
+    const { deriveNativeArtwork } = await import("/src/lib/native-artwork.ts");
+    const { renderNativeVisualPreviewSvg } = await import("/src/lib/native-visual-preview.ts");
+    const pattern = createPilotPattern("Alphabet");
+    for (const [index, letter] of [...nativeBeadLetters].entries()) {
+      pattern.swatches[letter] = "#abc123";
+      pattern.paint[`1:${index + 1}`] = letter;
+    }
+    const artwork = deriveNativeArtwork(pattern);
+    const failures = [];
+    for (const dimensions of [{}, { beadWidth: 8, beadHeight: 10 }, { beadWidth: 8.54951, beadHeight: 12.86252 }]) {
+      const settings = { ...pattern.artworkSettings.visualPreview, ...dimensions };
+      const svg = renderNativeVisualPreviewSvg(artwork, settings);
+      const frame = document.createElement("iframe");
+      frame.src = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+      await new Promise(resolve => {
+        frame.onload = resolve;
+        document.body.append(frame);
+      });
+      const doc = frame.contentDocument;
+      for (const [index, letter] of [...nativeBeadLetters].entries()) {
+        const face = doc.querySelector(`[data-position-id="1:${index + 1}"]`);
+        const label = face.nextElementSibling;
+        const path = doc.getElementById(`glyph-${letter}`);
+        const matrix = label.getCTM();
+        if (matrix.b || matrix.c || matrix.a <= 0 || matrix.d >= 0 || !label.getBBox().width ||
+            label.firstElementChild.href.baseVal !== `#${path.id}`) throw new Error(`Invalid outline for ${letter}`);
+        const toFace = face.getCTM().inverse().multiply(matrix);
+        const length = path.getTotalLength();
+        for (let i = 0; i <= 512; i++) {
+          if (!face.isPointInFill(path.getPointAtLength(length * i / 512).matrixTransform(toFace))) {
+            failures.push([settings.beadWidth, settings.beadHeight, letter]);
+            break;
+          }
+        }
+      }
+      URL.revokeObjectURL(frame.src);
+      frame.remove();
+    }
+    return failures;
+  });
+  assert.deepEqual(failures, []);
+});
