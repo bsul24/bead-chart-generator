@@ -1,4 +1,5 @@
 import type { NativePattern } from "../types/pattern";
+import { readNativeArtworkSettings, sameNativeArtworkSettings } from "./native-artwork-settings";
 import type { SavedNativePattern } from "./native-pattern-library";
 
 type HistoryEntry = {
@@ -42,6 +43,7 @@ function sameBeadAssignments(a: NativePattern, b: NativePattern) {
 function sameDesignSettings(a: NativePattern, b: NativePattern) {
   return a.geometry === b.geometry &&
     a.showFirstRowMarker === b.showFirstRowMarker &&
+    sameNativeArtworkSettings(a.artworkSettings, b.artworkSettings) &&
     sameAssignments(a.swatches, b.swatches);
 }
 
@@ -66,8 +68,11 @@ export function isNativeSessionDirty({ pattern, saved }: NativeEditingSession) {
 }
 
 export function commitNativeEdit(session: NativeEditingSession, edit: (pattern: NativePattern) => NativePattern): NativeEditingSession {
-  const pattern = withName(edit(session.pattern), session.pattern.name);
-  if (pattern === session.pattern) return session;
+  const edited = withName(edit(session.pattern), session.pattern.name);
+  if (edited === session.pattern) return session;
+  const pattern = edited.artworkSettings === session.pattern.artworkSettings
+    ? edited
+    : { ...edited, artworkSettings: readNativeArtworkSettings(edited.artworkSettings) };
   const sameBeads = sameBeadAssignments(session.pattern, pattern);
   if (sameBeads && sameDesignSettings(session.pattern, pattern)) return session;
   // Committed Patterns share immutable geometry and unchanged assignment maps.

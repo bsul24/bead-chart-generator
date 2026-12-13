@@ -1,4 +1,5 @@
 import type { DesignSlot, NativePattern, NativePatternGeometry, PositionId } from "../types/pattern";
+import { createDefaultNativeArtworkSettings } from "./native-artwork-settings";
 import { getConnectedPositions } from "./native-spatial-map";
 import { pilotPatternGeometry } from "./pilot-pattern-geometry";
 import { getSwatch } from "./swatches";
@@ -24,7 +25,10 @@ export function getLinkedColorPositions(geometry: NativePatternGeometry): Readon
 }
 
 export function createPilotPattern(name: string): NativePattern {
-  return { name: name.trim(), geometry: pilotPatternGeometry, swatches: {}, paint: {}, showFirstRowMarker: true };
+  return {
+    name: name.trim(), geometry: pilotPatternGeometry, swatches: {}, paint: {}, showFirstRowMarker: true,
+    artworkSettings: createDefaultNativeArtworkSettings(),
+  };
 }
 
 export function setNativeSwatch(pattern: NativePattern, letter: string, input: string): NativePattern {

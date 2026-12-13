@@ -1,3 +1,5 @@
+import type { NativeArtworkSettings } from "../lib/native-artwork-settings";
+
 export type BeadGroup = {
   id: string;
   count: number;
@@ -64,4 +66,5 @@ export type NativePattern = {
   readonly paint: Readonly<Partial<Record<PositionId, string>>>;
   readonly indicatorBeadLetter?: string;
   readonly showFirstRowMarker: boolean;
+  readonly artworkSettings: NativeArtworkSettings;
 };

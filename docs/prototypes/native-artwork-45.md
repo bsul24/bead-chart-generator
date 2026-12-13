@@ -80,7 +80,7 @@ Karli accepted the single-view workflow. The model and export rules come from #3
 ### Architecture and implementation boundaries
 
 - The same saved revision owns exact assignments, quantities and both final artworks. Geometry and Swatch assignments are canonical. A Skipped Stitch is transparent and contributes zero to quantities. The ordinary Terminal Bead contributes one. Linked coloring covers 108 physical beads, including 44 structural IBs. Saved mixed ordinary bottom-row assignments remain valid and are read as authored. A linked paint action can deliberately normalize them. [ADR 0001](../adr/0001-separate-crochet-structure-from-color-and-view.md) · [ADR 0002](../adr/0002-derive-native-artwork-from-one-complete-design.md) · [ADR 0003](../adr/0003-preserve-explicit-native-pattern-geometry.md) · [#57](https://github.com/bsul24/bead-chart-generator/issues/57)
-- The current native session exposes both the working Pattern and a saved revision token. Current native persistence validates and round-trips geometry, paint and marker display. Its schema has no native Chart Layout Settings or Visual Preview formatting fields, so #70 covers the approved artwork-settings round trip. Native traversal and exact assigned-bead counting are available as inputs. The approved #45 derivation still needs completeness, structural grouping, and consistent labels for both size validation and rendering. Imported IB labels use the existing letter and count rule. [Session](../../src/lib/native-editing-session.ts) · [Persistence](../../src/lib/native-pattern-library.ts) · [Native traversal](../../src/lib/native-pattern.ts) · [Imported labels](../../src/lib/bead-group-label.ts)
+- At discovery, the native session exposed both the working Pattern and a saved revision token. Native persistence validated and round-tripped geometry, paint and marker display. [#70](../native-authoring-discovery.md#issue-70-implementation-checkpoint) extends that record with artwork settings. [#69](../native-authoring-discovery.md#issue-69-implementation-checkpoint) supplies canonical traversal, completeness, structural grouping and exact quantities. Consistent native labels for size validation and rendering are part of #72. Imported IB labels use the existing letter and count rule. [Session](../../src/lib/native-editing-session.ts) · [Persistence](../../src/lib/native-pattern-library.ts) · [Native traversal](../../src/lib/native-pattern.ts) · [Imported labels](../../src/lib/bead-group-label.ts)
 - Reuse normal Stringing Section grouping and the SVG snapshot and ZIP delivery primitives. The import caller uses shared pending-download keys and updates some progress and cleanup without an ownership check. Treat that caller as prior art for interactions. Verify native ownership independently for individual SVGs and ZIP, including duplicate requests, save while queued, Pattern switch, old completion or failure, and subsequent retry. [SVG and ZIP delivery](../../src/lib/chart-downloads.ts) · [Import caller](../../src/App.tsx) · [Approved architecture](https://github.com/bsul24/bead-chart-generator/issues/45)
 
 ## Round three checkpoint (superseded)
@@ -117,11 +117,11 @@ Compared with round three, all 3,564 Star-centric faces retained order, mapped p
 
 Independent PDF inspection of the approved round-four C prototype confirmed Canva compatibility and showed that vector export is feasible. Both US Letter landscape PDFs visually preserved the artwork, rulers, upright Bead Letters and taper gaps.
 
-| Private export | File size | Inspection result |
-| --- | ---: | --- |
-| `Untitled design (5).pdf` | 177,803 bytes | 7,339 vector drawing operations, no embedded raster images, outlined lettering retained |
-| `Untitled design (6).pdf` | 3,429,387 bytes | Embedded 3,084 × 1,919 raster artwork at 300 PPI with its transparency mask retained |
+| Private export | Canva preset | File size | Inspection result |
+| --- | --- | ---: | --- |
+| `Untitled design (5).pdf` | PDF Standard | 177,803 bytes | 7,339 vector drawing operations, no embedded raster images, outlined lettering retained |
+| `Untitled design (6).pdf` | PDF Print | 3,429,387 bytes | Embedded 3,084 × 1,919 raster artwork at 300 PPI with its transparency mask retained |
 
-The exact Canva presets and options for both exports remain unconfirmed. The results do not establish which settings reproduce vector output. Physical print readability and full production acceptance remain open under [#76](https://github.com/bsul24/bead-chart-generator/issues/76).
+Additional export options remain unconfirmed. Physical print readability and full production acceptance remain open under [#76](https://github.com/bsul24/bead-chart-generator/issues/76).
 
 Keep both PDFs private. For the production walkthrough, record actual placement dimensions and export settings for each PDF, inspect both regenerated artworks and check readability and row tracking on paper.
