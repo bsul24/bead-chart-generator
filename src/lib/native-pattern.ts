@@ -24,9 +24,12 @@ export function getLinkedColorPositions(geometry: NativePatternGeometry): Readon
   return linked;
 }
 
+export const defaultFirstRowMarkerVisibility = true;
+
 export function createPilotPattern(name: string): NativePattern {
   return {
-    name: name.trim(), geometry: pilotPatternGeometry, swatches: {}, paint: {}, showFirstRowMarker: true,
+    name: name.trim(), geometry: pilotPatternGeometry, swatches: {}, paint: {},
+    showFirstRowMarker: defaultFirstRowMarkerVisibility,
     artworkSettings: createDefaultNativeArtworkSettings(),
   };
 }
@@ -41,7 +44,7 @@ export function setLinkedColorSwatch(pattern: NativePattern, letter: string): Na
   return applyNativePaint(pattern, [], letter, true);
 }
 
-export function getPositionBeadLetter(pattern: NativePattern, slot: DesignSlot): string | undefined {
+export function getPositionBeadLetter(pattern: Pick<NativePattern, "indicatorBeadLetter" | "paint">, slot: DesignSlot): string | undefined {
   if (slot.role === "skipped-stitch") return undefined;
   return slot.role === "indicator-bead" ? pattern.indicatorBeadLetter : pattern.paint[slot.id];
 }

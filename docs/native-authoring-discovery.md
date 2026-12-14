@@ -274,3 +274,76 @@ These product improvements are for a separate ticket before [#74](https://github
 - Keep each artwork’s settings beside its preview so Karli can adjust settings and inspect the result without repeatedly scrolling.
 - Consider section navigation so Karli can go directly to an individual Stringing Chart.
 - Move bead width, bead height and Chart Layout Settings under **Advanced settings**. Retain these controls until production acceptance establishes whether they are needed.
+
+## Issue #83 implementation checkpoint
+
+[Approved ticket and acceptance criteria](https://github.com/bsul24/bead-chart-generator/issues/83) · [Prior Artwork lifecycle](#issue-73-implementation-checkpoint)
+
+Base SHA `bf7d16581e62874eed96b0a4a37245a2bba5185c`. Started on a clean `feat/83-artwork-usability` branch. The base production build passed.
+
+| Event | Ownership and visible result |
+| --- | --- |
+| Open Artwork or replace a Pattern | Start at Visual Preview and Stringing Section 1. Successful replacement starts a keyed session with fresh presentation state. Failed or canceled replacement keeps the current view and edits. Returning to Designer still discards the draft. |
+| Switch tabs or select a section | Keep the shared draft, applied previews, quantities, completeness and saved revision. Show one applied chart. Section selection follows the section number within the applied grouping. |
+| Edit settings or reset | Use the existing history-owned temporary input. Reset stages all fresh-Pattern artwork defaults including marker visibility. Validate across both tabs. Invalid input keeps prior applied output visible and provides a route to the relevant control. |
+| Apply or discard | Valid Apply commits one history edit and updates both previews and readiness together. Invalid Apply remains disabled. Discard restores the currently applied input and rechecks readiness. |
+| Regroup, undo or redo | Keep the selected section number if it exists, otherwise select the last available section. A temporary failure to render sections leaves the selection available for recovery. History changes still invalidate the draft. |
+| Save, conflict, copy or retry | Save the applied settings through the existing session. Preserve the history-owned draft across save and conflict copy. Readiness and write ownership follow #73, including late results and Pattern replacement. |
+
+Verify through the Artwork workspace in Chromium using the existing save, restore, Import and history entry points. Compare the production Artwork interaction before and after on the same machine. Check short and tall charts at desktop sizes and stacked settings at narrow widths.
+
+### Interaction profile and review
+
+Compared the base and uncommitted builds in production Vite preview with headless Chromium 156.0.8078.4 on the same machine. Used a complete 3,564-bead pilot filled with B. The 1280 × 720 timing runs followed one warmup, used Playwright clicks and waited two animation frames. These are wall times that include browser automation.
+
+| Interaction at 1280 × 720 | Base (ms) | #83 (ms) |
+| --- | --- | --- |
+| Designer → Artwork → Designer, including readiness | 491, 499, 467 | 501, 517, 516 |
+| Apply grouping change from seven rows per section to one 38-row chart | 223, 239, 209 | 126, 142, 143 |
+
+At 1280 × 720 and 1366 × 768, inspected the regular seven-row chart and the 1,938 px chart. From near the bottom, changing the First-Row Marker and applying required 2,694 px and 2,672 px of page scrolling on the base, respectively, and 0 px at both sizes with #83. Chromium also verified that the section picker stays within reach on tall charts, that the next chart starts at its first rows, and that advanced controls remain accessible. At 390 × 844, settings stacked above the preview and neither tab caused page-level horizontal overflow. Keyboard users could scroll both preview regions.
+
+Independent standards and spec reviews found that dimension errors needed field-specific focus, and that navigation needed to stay reachable on tall charts. The fixes reused the saved-settings geometry rules, including the width limit imposed by neighboring beads, and kept desktop section navigation in view. Added browser checks for hidden invalid fields, the displayed chart after regrouping and history changes, selection recovery after a chart failure, and navigation between two tall sections. Rechecked sibling validation, navigation, history, save, conflict copy, restore, replacement and Import paths. Both independent re-reviews found no open issues.
+
+Final `npm run verify` passed 212 unit tests, lint, type checking, the production build, 66 Chromium tests and the glyph check. `git diff --check` passed. The working tree contains the uncommitted #83 implementation, browser coverage and this checkpoint. Bill reviewed this build in the human acceptance walkthrough below.
+
+### Human acceptance follow-up for #83
+
+During his human acceptance walkthrough, Bill confirmed the functional checks and identified three remaining usability issues. The decisions below supersede the earlier Apply-only styling, single-section default, and side-by-side Visual Preview. The #73 verification baseline and ownership rules still apply. The implementation is uncommitted on base `bf7d16581e62874eed96b0a4a37245a2bba5185c`. The previous full run passed 212 unit tests and 66 Chromium tests.
+
+| Event | Ownership and visible result |
+| --- | --- |
+| Change an advanced styling value | Apply each accepted value immediately to the working Pattern. Fit chart style against the applied format's actual native structural labels. A pointer drag uses one history entry. Keep the separate structural draft intact and recheck it against the new styling. Normalize numeric display on blur as in the MVP. |
+| Type invalid styling | Keep temporary text and the last valid preview. Show the correction across tabs. Save still captures the working Pattern, and pending invalid text prevents readiness until corrected or discarded. |
+| Stage structural input or Reset to defaults | Keep applied previews. Explicit Reset stages all defaults, including marker visibility, as one transaction. While that transaction is staged, adjustments to its defaults stay staged with it. Apply commits validated input in one edit. Discard clears pending input and restores the current applied values. |
+| Undo, redo, save, switch tabs, leave or replace | History moves clear pending input. Save and conflict copy preserve pending input while capturing only live and explicitly applied settings. Switching tabs keeps the draft. Designer navigation and Pattern replacement retain their existing cleanup. |
+| Open or change Stringing Charts mode | Start in All sections. Both modes use identical derived charts. In Single section, previous, next and direct selection remain available, with the existing clamp after regrouping. Preserve mode and selection across tabs only as view state. |
+| Open Visual Preview | Put compact settings above the full-width artwork. Keep the sticky desktop sidebar for Stringing Charts in both modes. |
+
+Reuse the MVP's paired fields, range and fit functions, numeric drafts, and responsive controls. Verify native structural label constraints, live input isolation, history, readiness, and both viewing modes in Chromium. Compare live slider behavior in production using the same fixture and browser in both modes.
+
+#### MVP reuse and live interaction profile
+
+Reviewed the [MVP Chart Layout Settings and verification](first-version.md#implementation-verification), the Import customization integration, and its browser regression for pointer steppers, keyboard, typing and sliders. Both workspaces now use the same paired fields and numeric draft behavior, and the same range and label-fit functions. Import supplies its original label constraints and keeps its suggestion, Reset layout and persistence rules. Native Artwork constructs constraints from the structural labels supplied to the renderer. Live edits write to the working session, with the pointer drag grouped in the existing undo history. Saving still uses the existing explicit Pattern save.
+
+Ran production Vite with headless Chromium 156.0.8078.4 at 1366 × 768 on a saved 3,564-bead pilot. Painted alternating five-bead groups through Row 30 to include wrapping across a five-section Pattern. In each mode, used one warmup and three recorded 25-step Bead Group width drags, then repeated in reverse mode order. Each sample verified the paired inputs, final width 161 in every rendered chart, unchanged total, and a working revision that was not ready to export. Recorded browser animation callback intervals, which include browser scheduling rather than physical input-to-display latency.
+
+| Mode | Median p95 per pass (ms) | Worst interval (ms) | Drag duration (ms) |
+| --- | --- | --- | --- |
+| All sections | 16.7 / 16.8 | 16.8 | 649–817 |
+| Single section | 16.8 / 16.7 | 16.8 | 420–438 |
+
+Every measured drag delivered 25 input events and the preview updated throughout the gesture. Both modes displayed identical final layout. All sections took longer for the automation to deliver the gesture. An earlier profile pass had a 66.7 ms callback gap in All sections. The browser suite covers the full-width Visual Preview and sticky controls in both modes, plus stacked phone controls.
+
+The independent reviews found that a styling draft could become valid after another setting changed and fall out of readiness checks. It now stays pending with Enter and Discard available. Restored incompatible charts now show the actual single-field recovery range where a value can resolve the conflict. Selecting its already displayed minimum with Home applies that correction. A slider drag returning to its starting value restores the prior Undo and Redo history. The desktop sidebar leaves room for editor padding at the bottom of All sections, so the settings and Apply stay within the viewport there as well.
+
+Final `npm run verify` passed 213 unit tests, lint, type checking, the production build, 68 Chromium tests and the glyph check. `git diff --check` passed. Independent standards and spec re-reviews found no open issues. [Issue #83](https://github.com/bsul24/bead-chart-generator/issues/83) records the revised acceptance criteria. The branch remains uncommitted.
+
+#### Human acceptance result
+
+**Human acceptance passed for the revised #83 implementation. All changes are approved.** The walkthrough confirmed that live customization, All sections and Single section viewing modes, sticky Stringing Charts settings, and the full-width Visual Preview made Artwork substantially more usable.
+
+#### Follow-up considerations
+
+- Schedule a separate in-app Help modal ticket after #75 and before #76, once the complete workflow exists. Keep the modal concise and cover the native authoring workflow, designer tools, keyboard shortcuts, Artwork customization, and export.
+- Before designing native equivalents of existing Import features, review the [original MVP specification](first-version.md), the Import implementation, and its acceptance tests. Reuse previously validated behavior and infrastructure where appropriate.

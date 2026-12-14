@@ -35,18 +35,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function validPreviewDimensions(width: number, height: number) {
-  if (!(width >= 8 && width < columnPitch * cos && height >= 10 && height < 15)) return false;
-  // Project both adjacent-row neighbors onto the two axes of the rotated face.
-  return [-2 * stagger, stagger].every((dx) =>
-    Math.abs(dx * cos + rowPitch * sin) > width || rowPitch * cos - dx * sin > height);
+export function invalidVisualPreviewDimension(width: number, height: number) {
+  if (!(width >= 8 && width < columnPitch * cos)) return "beadWidth";
+  // An overlapping width projection limits how tall the face can be.
+  // If even the shortest face would overlap, the width must come down.
+  let heightLimit = 15;
+  for (const dx of [-2 * stagger, stagger]) {
+    if (Math.abs(dx * cos + rowPitch * sin) <= width) {
+      heightLimit = Math.min(heightLimit, rowPitch * cos - dx * sin);
+    }
+  }
+  if (heightLimit <= 10) return "beadWidth";
+  if (!(height >= 10 && height < heightLimit)) return "beadHeight";
 }
 
 export function readVisualPreviewSettings(visualPreview: unknown): NativeArtworkSettings["visualPreview"] {
   if (!isRecord(visualPreview)) throw new Error("The Pattern artwork settings need Visual Preview settings.");
   const { beadWidth, beadHeight, showColumnRulers } = visualPreview;
   if (typeof beadWidth !== "number" || typeof beadHeight !== "number" ||
-      !validPreviewDimensions(beadWidth, beadHeight) || typeof showColumnRulers !== "boolean") {
+      invalidVisualPreviewDimension(beadWidth, beadHeight) || typeof showColumnRulers !== "boolean") {
     throw new Error("The Pattern artwork settings have invalid Visual Preview dimensions or rulers.");
   }
   return { beadWidth, beadHeight, showColumnRulers };

@@ -23,19 +23,34 @@ function chartGroups(row: ArtworkRow, format: NativeArtworkSettings["row38Format
   return groups;
 }
 
-export function deriveNativeStringingCharts(artwork: NativeArtwork, settings: NativeArtworkSettings) {
-  const rows = artwork.rows.map(row => ({ number: row.rowNumber, groups: chartGroups(row, settings.row38Format) }));
-  const sections = deriveStringingSections(rows, settings.sectionSettings);
-  if (!sections.ok) return sections;
+export function prepareNativeStringingCharts(artwork: NativeArtwork, format: NativeArtworkSettings["row38Format"]) {
+  const rows = artwork.rows.map(row => ({ number: row.rowNumber, groups: chartGroups(row, format) }));
+  return {
+    rows,
+    constraints: getLabelConstraints(rows, group => [group.label]),
+    status: artwork.status,
+    markerId: artwork.showFirstRowMarker ? artwork.firstRowMarkerId : undefined,
+  };
+}
 
-  const constraints = getLabelConstraints(rows, group => [group.label]);
+export function deriveNativeStringingCharts(artwork: NativeArtwork, settings: NativeArtworkSettings) {
+  return layoutNativeStringingCharts(prepareNativeStringingCharts(artwork, settings.row38Format), settings);
+}
+
+export function layoutNativeStringingCharts(
+  { rows, constraints, status, markerId }: ReturnType<typeof prepareNativeStringingCharts>,
+  settings: Pick<NativeArtworkSettings, "sectionSettings" | "chartLayout">,
+) {
+  const sections = deriveStringingSections(rows, settings.sectionSettings);
+  if (!sections.ok) return { ...sections, field: "rowsPerSection" } as const;
+
   const error = getChartLayoutError(settings.chartLayout, constraints);
-  if (error) return { ok: false, error: error.message } as const;
+  if (error) return { ok: false, error: error.message, field: error.fields[0] } as const;
 
   const charts = sections.sections.map(section => ({
     number: section.number,
-    status: artwork.status,
-    markerId: artwork.showFirstRowMarker ? artwork.firstRowMarkerId : undefined,
+    status,
+    markerId,
     layout: layoutChartGroups(section, settings.chartLayout, constraints.labelGutter, group => group.label),
   }));
   return { ok: true, charts } as const;

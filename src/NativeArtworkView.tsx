@@ -1,12 +1,18 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import { useChartFonts } from "./lib/chart-fonts";
 import { deriveNativeArtwork, deriveSavedNativeArtwork, type NativeArtwork } from "./lib/native-artwork";
 import { isNativeSessionDirty, type NativeEditingSession } from "./lib/native-editing-session";
-import { deriveNativeStringingCharts } from "./lib/native-stringing-charts";
+import { deriveNativeStringingCharts, layoutNativeStringingCharts, prepareNativeStringingCharts, type NativeStringingChartData } from "./lib/native-stringing-charts";
 import { renderNativeVisualPreviewSvg } from "./lib/native-visual-preview";
 import { NativeStringingChart } from "./NativeStringingChart";
-import NativeArtworkControls, { type ArtworkInput } from "./NativeArtworkControls";
-import { readVisualPreviewSettings, sameNativeArtworkSettings } from "./lib/native-artwork-settings";
+import NativeArtworkControls, { type ArtworkInput, type ArtworkSettingsError, type ArtworkTab, type DimensionDrafts, type DimensionField } from "./NativeArtworkControls";
+import { createDefaultNativeArtworkSettings, invalidVisualPreviewDimension, sameNativeArtworkSettings } from "./lib/native-artwork-settings";
+import { defaultFirstRowMarkerVisibility } from "./lib/native-pattern";
+import { getChartLayoutError } from "./lib/chart-layout";
+import { getRowsPerSectionError } from "./lib/stringing-sections";
+import { chartLayoutFields, type ChartLayoutSettings } from "./lib/chart-layout-settings";
+import type { ChartLayoutDrafts } from "./ChartLayoutControls";
 import type { NativePattern, PositionId } from "./types/pattern";
 
 const MissingPositions = memo(function MissingPositions({ ids, locate }: { ids: readonly PositionId[]; locate: (id: PositionId) => void }) {
@@ -37,52 +43,218 @@ function visualPreview(artwork: NativeArtwork, settings: ArtworkInput["visualPre
   }
 }
 
-function chartInputError(pattern: NativePattern, artwork: NativeArtwork, input: ArtworkInput) {
-  const candidate = artwork.showFirstRowMarker === input.showFirstRowMarker
-    ? artwork
-    : deriveNativeArtwork({ ...pattern, showFirstRowMarker: input.showFirstRowMarker });
-  const charts = deriveNativeStringingCharts(candidate, input);
-  if (!charts.ok) return charts.error;
+function chartSettingsError(charts: Extract<ReturnType<typeof deriveNativeStringingCharts>, { ok: false }>): ArtworkSettingsError {
+  return { tab: "Stringing Charts", field: charts.field, message: charts.error };
 }
 
-export default function NativeArtworkView({ session, revisionCurrent, locate, commitEdit }: {
-  commitEdit: (edit: (pattern: NativePattern) => NativePattern) => void;
+const tabs: readonly ArtworkTab[] = ["Visual Preview", "Stringing Charts"];
+
+function ChartPreviews({ charts, index, select, allSections, setAllSections }: {
+  charts: readonly NativeStringingChartData[];
+  index: number;
+  select: (index: number) => void;
+  allSections: boolean;
+  setAllSections: (all: boolean) => void;
+}) {
+  const chart = charts[index];
+  const navigation = useRef<HTMLDivElement>(null);
+  const atStart = index === 0;
+  const atEnd = index === charts.length - 1;
+
+  function scrollToStart() {
+    const preview = navigation.current?.parentElement;
+    if (preview && preview.getBoundingClientRect().top < 0) preview.scrollIntoView({ block: "start" });
+  }
+
+  function navigate(next: number) {
+    if (next === index) return;
+    select(next);
+    scrollToStart();
+  }
+
+  return (
+    <>
+      <div ref={navigation} className="native-tool-row native-section-navigation" role="group" aria-label="Stringing Section navigation">
+        <label>
+          View
+          <select value={allSections ? "all" : "single"} onChange={event => {
+            setAllSections(event.currentTarget.value === "all");
+            scrollToStart();
+          }}>
+            <option value="all">All sections</option>
+            <option value="single">Single section</option>
+          </select>
+        </label>
+        {!allSections && <>
+          <label>
+            Stringing Section
+            <select value={chart.number} onChange={event => navigate(event.currentTarget.selectedIndex)}>
+              {charts.map(({ number, layout }) => {
+                const first = layout.rows.at(-1)?.number;
+                const last = layout.rows[0]?.number;
+                return (
+                  <option key={number} value={number}>
+                    {number} · {first === last ? `Row ${first}` : `Rows ${first}–${last}`}
+                  </option>
+                );
+              })}
+            </select>
+          </label>
+          <button type="button" className="secondary-button" aria-disabled={atStart}
+            onClick={() => { if (!atStart) navigate(index - 1); }}>Previous</button>
+          <button type="button" className="secondary-button" aria-disabled={atEnd}
+            onClick={() => { if (!atEnd) navigate(index + 1); }}>Next</button>
+        </>}
+      </div>
+      {(allSections ? charts : [chart]).map(section => (
+        <article className="chart-preview" key={section.number}>
+          {allSections && <h4>Stringing Section {section.number}</h4>}
+          <div className="chart-scroll" role="region" aria-label={`Stringing Section ${section.number} preview`} tabIndex={0}>
+            <NativeStringingChart chart={section} />
+          </div>
+        </article>
+      ))}
+    </>
+  );
+}
+
+const dimensionMessage = "Use a bead width of 8 to 8.54 and height of 10 to 12.86 for a clear fit. Try 8.43364 × 12.74252.";
+
+export default function NativeArtworkView({ session, historyVersion, revisionCurrent, locate, commitEdit }: {
+  commitEdit: (edit: (pattern: NativePattern) => NativePattern, group?: symbol) => void;
   session: NativeEditingSession;
+  historyVersion: number;
   revisionCurrent: boolean;
   locate: (id: PositionId) => void;
 }) {
   const fonts = useChartFonts();
   const { pattern, saved } = session;
+  const { name, geometry, swatches, paint, indicatorBeadLetter, showFirstRowMarker, artworkSettings: settings } = pattern;
   const dirty = isNativeSessionDirty(session);
   const capture = useMemo(() => !dirty && saved ? deriveSavedNativeArtwork(saved) : undefined, [dirty, saved]);
-  const artwork = useMemo(() => capture ?? deriveNativeArtwork(pattern), [capture, pattern]);
-  const settings = pattern.artworkSettings;
-  const [draft, setDraft] = useState<{ base: NativeEditingSession["undo"]; input: ArtworkInput }>();
-  // The history cursor changes on edit, Undo and Redo, but survives a save or a copy rename.
-  if (draft && draft.base !== session.undo) setDraft(undefined);
-  const input = draft?.input ?? { ...settings, showFirstRowMarker: pattern.showFirstRowMarker };
-  const pending = input.showFirstRowMarker !== pattern.showFirstRowMarker || !sameNativeArtworkSettings(input, settings);
-  const charts = useMemo(() => deriveNativeStringingCharts(artwork, settings), [artwork, settings]);
+  // Styling does not change structural groups, bead quantities, or Visual Preview geometry.
+  const artwork = useMemo(() => deriveNativeArtwork({ name, geometry, swatches, paint, indicatorBeadLetter, showFirstRowMarker }),
+    [name, geometry, swatches, paint, indicatorBeadLetter, showFirstRowMarker]);
+  const [tab, setTab] = useState<ArtworkTab>("Visual Preview");
+  const tabButtons = useRef<Partial<Record<ArtworkTab, HTMLButtonElement | null>>>({});
+  const settingsForm = useRef<HTMLFormElement>(null);
+  const [sectionIndex, setSectionIndex] = useState(0);
+  const [allSections, setAllSections] = useState(true);
+  const [draft, setDraft] = useState<ArtworkInput>();
+  const [resetting, setResetting] = useState(false);
+  const [dimensions, setDimensions] = useState<DimensionDrafts>();
+  const [layoutDrafts, setLayoutDrafts] = useState<ChartLayoutDrafts>();
+  const [draftHistory, setDraftHistory] = useState(historyVersion);
+
+  function discard() {
+    setDraft(undefined);
+    setResetting(false);
+    setDimensions(undefined);
+    setLayoutDrafts(undefined);
+  }
+
+  if (draftHistory !== historyVersion) {
+    setDraftHistory(historyVersion);
+    discard();
+  }
+  const input = useMemo<ArtworkInput>(() => ({
+    ...settings, showFirstRowMarker,
+    ...draft,
+    chartLayout: resetting && draft ? draft.chartLayout : settings.chartLayout,
+    visualPreview: resetting && draft ? draft.visualPreview : {
+      ...settings.visualPreview,
+      showColumnRulers: draft?.visualPreview.showColumnRulers ?? settings.visualPreview.showColumnRulers,
+    },
+  }), [draft, settings, showFirstRowMarker, resetting]);
+  const pendingSettings = input.showFirstRowMarker !== showFirstRowMarker || !sameNativeArtworkSettings(input, settings);
+  const prepared = useMemo(() => prepareNativeStringingCharts(artwork, settings.row38Format), [artwork, settings.row38Format]);
+  const { chartLayout, sectionSettings } = settings;
+  const charts = useMemo(() => layoutNativeStringingCharts(prepared, { chartLayout, sectionSettings }), [prepared, chartLayout, sectionSettings]);
+  const lastIndex = charts.ok ? charts.charts.length - 1 : -1;
+  const selectedIndex = lastIndex < 0 ? sectionIndex : Math.min(sectionIndex, lastIndex);
+  if (sectionIndex !== selectedIndex) setSectionIndex(selectedIndex);
   const preview = useMemo(() => visualPreview(artwork, settings.visualPreview), [artwork, settings.visualPreview]);
-  // The frame depends on geometry and rulers. Trailing Skipped Stitches on
-  // restored Patterns can push just the ruler endpoints out of bounds.
   const showRulers = input.visualPreview.showColumnRulers;
   const frameError = useMemo(() => showRulers === settings.visualPreview.showColumnRulers
     ? preview.error
     : visualPreview(artwork, { ...settings.visualPreview, showColumnRulers: showRulers }).error,
   [artwork, preview.error, settings.visualPreview, showRulers]);
+  const stagedConstraints = useMemo(() => {
+    if (input.showFirstRowMarker === showFirstRowMarker && input.row38Format === settings.row38Format) return prepared.constraints;
+    const candidate = input.showFirstRowMarker === showFirstRowMarker ? artwork
+      : deriveNativeArtwork({ name, geometry, swatches, paint, indicatorBeadLetter, showFirstRowMarker: input.showFirstRowMarker });
+    return prepareNativeStringingCharts(candidate, input.row38Format).constraints;
+  }, [artwork, name, geometry, swatches, paint, indicatorBeadLetter, prepared, showFirstRowMarker, settings.row38Format,
+    input.showFirstRowMarker, input.row38Format]);
+  const inputConstraints = resetting ? stagedConstraints : prepared.constraints;
 
-  function inputError() {
-    try {
-      readVisualPreviewSettings(input.visualPreview);
-    } catch {
-      return "Use a bead width of 8 to 8.54 and height of 10 to 12.86 for a clear fit. Try 8.43364 × 12.74252.";
+  function findStylingError(): ArtworkSettingsError | undefined {
+    const number = (field: DimensionField) => {
+      const raw = dimensions?.[field];
+      return raw === undefined ? input.visualPreview[field] : raw === "" ? NaN : Number(raw);
+    };
+    const width = number("beadWidth");
+    const height = number("beadHeight");
+    const field = invalidVisualPreviewDimension(width, height);
+    if (field) return { tab: "Visual Preview", field, message: dimensionMessage };
+
+    let awaitingConfirmation: ArtworkSettingsError | undefined;
+    for (const { key, label } of chartLayoutFields) {
+      const raw = layoutDrafts?.[key];
+      if (raw === undefined) continue;
+      const value = raw === "" ? NaN : Number(raw);
+      const layoutError = getChartLayoutError({ ...input.chartLayout, [key]: value }, inputConstraints);
+      if (layoutError) return { tab: "Stringing Charts", field: key, message: layoutError.message };
+      if (value !== input.chartLayout[key]) awaitingConfirmation ??= {
+        tab: "Stringing Charts", field: key, message: `Press Enter in ${label} to apply the pending value, or discard input.`,
+      };
     }
-    return frameError ?? chartInputError(pattern, artwork, input);
+    if (width !== input.visualPreview.beadWidth || height !== input.visualPreview.beadHeight) {
+      const field = width !== input.visualPreview.beadWidth ? "beadWidth" : "beadHeight";
+      return {
+        tab: "Visual Preview", field,
+        message: `Press Enter in ${field === "beadWidth" ? "Bead width" : "Bead height"} to apply the pending value, or discard input.`,
+      };
+    }
+    return awaitingConfirmation;
   }
-  const error = pending ? inputError() : undefined;
+  const stylingError = findStylingError();
+  const stagedError = useMemo((): ArtworkSettingsError | undefined => {
+    if (!pendingSettings) return;
+    if (frameError) return { tab: "Visual Preview", field: "showColumnRulers", message: frameError };
+    const groupingError = getRowsPerSectionError(input.sectionSettings.rowsPerSection);
+    if (groupingError) return { tab: "Stringing Charts", field: "rowsPerSection", message: groupingError };
+    const layoutError = getChartLayoutError(input.chartLayout, stagedConstraints);
+    if (layoutError) return { tab: "Stringing Charts", field: layoutError.fields[0], message: layoutError.message };
+  }, [pendingSettings, input, frameError, stagedConstraints]);
+  const pending = resetting || pendingSettings || Boolean(stylingError);
+  const error = stylingError ?? stagedError;
   const partial = artwork.status === "partial";
   const totals = Object.entries(artwork.quantities).sort(([a], [b]) => a.localeCompare(b));
+
+  function changeLayout(next: ChartLayoutSettings, group?: symbol) {
+    if (resetting) {
+      setDraft({ ...input, chartLayout: next });
+      return;
+    }
+    commitEdit(current => ({ ...current, artworkSettings: { ...current.artworkSettings, chartLayout: next } }), group);
+  }
+
+  function changeDimension(field: DimensionField, raw: string, value: number) {
+    setDimensions(current => ({ ...current, [field]: raw }));
+    const visualPreview = { ...input.visualPreview, [field]: value };
+    if (invalidVisualPreviewDimension(visualPreview.beadWidth, visualPreview.beadHeight)) return;
+    if (resetting) {
+      setDraft({ ...input, visualPreview });
+      return;
+    }
+    commitEdit(current => ({
+      ...current, artworkSettings: {
+        ...current.artworkSettings, visualPreview: { ...current.artworkSettings.visualPreview, [field]: value },
+      },
+    }));
+  }
+
   function exportStatus() {
     if (pending) return { message: "Apply or discard settings before export." };
     if (artwork.legacyPilot) return { message: "Upgrade as a copy to include the terminal bead." };
@@ -94,6 +266,37 @@ export default function NativeArtworkView({ session, revisionCurrent, locate, co
     return { message: "Ready to export", revision: capture.revision };
   }
   const status = exportStatus();
+  const appliedVisualError: ArtworkSettingsError | undefined = preview.error
+    ? { tab: "Visual Preview", field: "showColumnRulers", message: preview.error } : undefined;
+  const appliedChartError = charts.ok ? undefined : chartSettingsError(charts);
+  const appliedError = tab === "Visual Preview" ? appliedVisualError ?? appliedChartError : appliedChartError ?? appliedVisualError;
+
+  function focusError(error: ArtworkSettingsError) {
+    flushSync(() => setTab(error.tab));
+    const field = settingsForm.current?.elements.namedItem(error.field);
+    if (!(field instanceof HTMLInputElement)) return;
+    const advanced = field.closest("details");
+    if (advanced) advanced.open = true;
+    field.focus();
+  }
+
+  function navigateTabs(event: KeyboardEvent<HTMLButtonElement>) {
+    let selected: ArtworkTab;
+    switch (event.key) {
+      case "Home": selected = tabs[0]; break;
+      case "End": selected = tabs[tabs.length - 1]; break;
+      case "ArrowLeft":
+      case "ArrowRight": {
+        const offset = event.key === "ArrowLeft" ? -1 : 1;
+        selected = tabs[(tabs.indexOf(tab) + offset + tabs.length) % tabs.length];
+        break;
+      }
+      default: return;
+    }
+    event.preventDefault();
+    setTab(selected);
+    tabButtons.current[selected]?.focus();
+  }
 
   return (
     <div className="native-artwork">
@@ -112,29 +315,58 @@ export default function NativeArtworkView({ session, revisionCurrent, locate, co
         ))}
         <strong>Total {totals.reduce((sum, [, count]) => sum + count, 0).toLocaleString("en-US")}</strong>
       </div>
-      <h3>Artwork settings</h3>
-      <NativeArtworkControls input={input} change={input => setDraft({ base: session.undo, input })}
-        pending={pending} error={error} discard={() => setDraft(undefined)}
-        apply={() => {
-          const { showFirstRowMarker, ...artworkSettings } = input;
-          commitEdit(current => ({ ...current, artworkSettings, showFirstRowMarker }));
-          setDraft(undefined);
-        }} />
-      {!charts.ok && !pending && <p role="alert" className="import-error">{charts.error} Check Chart Layout Settings or Row 38 format.</p>}
-      <h3>Visual Preview</h3>
-      {preview.svg
-        ? <VisualPreview svg={preview.svg} />
-        : pending ? <p>Visual Preview unavailable with the applied settings.</p>
-          : <p role="alert" className="import-error">{preview.error}</p>}
-      <h3>Stringing Charts</h3>
-      {fonts === "loading" && <p role="status">Loading chart fonts…</p>}
-      {fonts === "failed" && <p role="alert" className="import-error">Could not load the chart fonts. Reload the page to try again.</p>}
-      {!charts.ok && <p>Charts unavailable with the applied layout.</p>}
-      {fonts === "ready" && charts.ok && charts.charts.map(chart => (
-        <article key={chart.number} className="chart-preview">
-          <h4>Stringing Section {chart.number}</h4>
-          <div className="chart-scroll"><NativeStringingChart chart={chart} /></div>
-        </article>
+      <div className="native-tools native-artwork-tabs">
+        <div className="native-tool-row" role="tablist" aria-label="Artwork previews">
+          {tabs.map((id, index) => (
+            <button key={id} type="button" role="tab" className="secondary-button" id={`native-artwork-tab-${index}`}
+              ref={button => { tabButtons.current[id] = button; }}
+              aria-selected={tab === id} aria-controls={`native-artwork-panel-${index}`}
+              tabIndex={tab === id ? 0 : -1} onKeyDown={navigateTabs} onClick={() => setTab(id)}>
+              {id}
+            </button>
+          ))}
+        </div>
+      </div>
+      {tabs.map((id, index) => (
+        <div key={id} role="tabpanel" aria-labelledby={`native-artwork-tab-${index}`} id={`native-artwork-panel-${index}`} hidden={tab !== id}>
+          {tab === id && <div className={id === "Stringing Charts" ? "native-artwork-panel native-artwork-charts" : "native-artwork-panel"}>
+            <NativeArtworkControls tab={tab} input={input} formRef={settingsForm}
+              change={setDraft} dimensions={dimensions} changeDimension={changeDimension}
+              layout={{
+                constraints: inputConstraints, drafts: layoutDrafts, setDrafts: setLayoutDrafts,
+                onChange: changeLayout, staged: resetting,
+              }}
+              pending={pending} error={error ?? (!pending ? appliedError : undefined)}
+              locateError={focusError} discard={discard}
+              reset={() => {
+                discard();
+                const defaults = { ...createDefaultNativeArtworkSettings(), showFirstRowMarker: defaultFirstRowMarkerVisibility };
+                if (defaults.showFirstRowMarker !== showFirstRowMarker || !sameNativeArtworkSettings(defaults, settings)) {
+                  setResetting(true);
+                  setDraft(defaults);
+                }
+              }}
+              apply={() => {
+                const { showFirstRowMarker, ...artworkSettings } = input;
+                commitEdit(current => ({ ...current, artworkSettings, showFirstRowMarker }));
+                discard();
+              }} />
+            <div className="native-artwork-preview native-tools">
+              {id === "Visual Preview"
+                ? preview.svg
+                  ? <VisualPreview svg={preview.svg} />
+                  : <p>Visual Preview unavailable with the applied settings.</p>
+                : <>
+                  {fonts === "loading" && <p role="status">Loading chart fonts…</p>}
+                  {fonts === "failed" && <p role="alert" className="import-error">Could not load the chart fonts. Reload the page to try again.</p>}
+                  {!charts.ok && <p>Charts unavailable with the applied layout.</p>}
+                  {fonts === "ready" && charts.ok && lastIndex >= 0 &&
+                    <ChartPreviews charts={charts.charts} index={selectedIndex} select={setSectionIndex}
+                      allSections={allSections} setAllSections={setAllSections} />}
+                </>}
+            </div>
+          </div>}
+        </div>
       ))}
     </div>
   );
@@ -143,5 +375,6 @@ export default function NativeArtworkView({ session, revisionCurrent, locate, co
 // Only insert the renderer's local outlines and validated bead data. Keep this
 // large SVG mounted unchanged while the designer types temporary settings.
 const VisualPreview = memo(function VisualPreview({ svg }: { svg: string }) {
-  return <div className="native-visual" dangerouslySetInnerHTML={{ __html: svg }} />;
+  return <div className="native-visual" role="region" aria-label="Visual Preview artwork" tabIndex={0}
+    dangerouslySetInnerHTML={{ __html: svg }} />;
 });
