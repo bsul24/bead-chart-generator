@@ -347,3 +347,67 @@ Final `npm run verify` passed 213 unit tests, lint, type checking, the productio
 
 - Schedule a separate in-app Help modal ticket after #75 and before #76, once the complete workflow exists. Keep the modal concise and cover the native authoring workflow, designer tools, keyboard shortcuts, Artwork customization, and export.
 - Before designing native equivalents of existing Import features, review the [original MVP specification](first-version.md), the Import implementation, and its acceptance tests. Reuse previously validated behavior and infrastructure where appropriate.
+
+## Issue #74 implementation checkpoint
+
+Base SHA `68e55d4fa7d60ee604812c4dccaf96392cb19d48`. Started with a clean `feat/74-native-svg-downloads` checkout after #83. [Individual SVG delivery](https://github.com/bsul24/bead-chart-generator/issues/74) · [Approved Artwork workflow and saved ownership](prototypes/native-artwork-45.md#native-artwork-workflow-and-saved-ownership) · [Approved presentation](#human-acceptance-follow-up-for-83) · [MVP SVG behavior](first-version.md#implementation-verification)
+
+| Event | Ownership and visible result |
+| --- | --- |
+| Request while blocked or ready | Check the shared readiness contract again at the request entry point. When ready, snapshot the saved revision, Pattern name, applied settings and requested artwork before queueing. |
+| Queue, activate or overlap | Use the existing serial delivery queue. One in-flight request per artwork and revision in this view. Other sections, artwork types and revisions can queue independently. Show queued and preparing status for the matching artwork and revision. |
+| Switch Artwork tab, chart mode or section | Keep the requests and their snapshots in the owning Artwork view. The action and feedback follow the same artwork in both chart modes. Visiting Import preserves the mounted native view, as before. |
+| Edit, leave pending input, or save | Keep each in-flight capture. Edits and pending input disable new requests and retries. A failed save retains the working edits and previous saved revision. On a successful save of a new revision, clear old feedback and show the new revision's actions. Older deliveries can still finish with their original contents. |
+| Library becomes stale or refresh finds a different revision | Keep existing captures. Disable fresh requests and retries while the library is stale or the saved record differs from the view. A successful refresh that still matches restores eligibility. |
+| Success, failure or retry | Update feedback only if the request still owns the slot for this artwork and saved revision. A failure identifies the stage or size limit. Retry is available only while that revision is current and ready. It resubmits the frozen SVG source, or recaptures from the same revision if capture itself failed. A newly saved revision offers a fresh Download SVG action. |
+| Cancel, replace a Pattern, or return to Designer | Cancel retires the request and allows a fresh click. Returning to Designer or successfully replacing the Pattern disposes Artwork and cancels its outstanding requests. Release the waiting timer and captured SVG on cancellation. Check cancellation before generating and before handing off to the browser. A completed browser handoff cannot be recalled. Late results cannot write feedback or clear another request. Failed or canceled Pattern replacement keeps the owning view. |
+
+The browser seam is the existing native Artwork flow and actual download events, with controlled delays at the browser boundary. Inspect the SVG files and verify request ownership through navigation, edits, saves, retries, switching and disposal. Keep Import's individual and ZIP regressions in the full run.
+
+### MVP reuse
+
+The [MVP specification](first-version.md), Import controls and Chromium download regressions established the per-preview Download SVG action, click-time snapshot, status and retry, and shared delivery queue. Native Artwork uses that queue, normalized Pattern filenames, the same chart serializer and outlined Roboto paths, the same UTF-8 byte limit, and the shared Blob download and URL cleanup. The Visual Preview passes its standalone renderer output directly to the common SVG validation and delivery functions. The existing readiness contract also gates the request entry point. A ready view's preview inputs match the saved Pattern, including its applied settings and marker. Each request holds that saved record and the requested SVG source.
+
+The individual chart action copies the rendered section through the shared snapshot helper. Both chart modes get the same data from the full derived section list. That list can be derived from one saved Pattern and its settings without a mounted view. #75 can use that list with the shared Stringing Chart renderer and serializer for each section, independent of the selected or mounted preview. The delivery queue and native request ownership code have no dependency on chart navigation.
+
+### Browser evidence and interaction profile
+
+Captured two real downloads from the production build in Chromium 156.0.8078.4 using the synthetic 3,564-bead pilot named `Étoile / Canvas?`. The browser comparisons used a separate two-Swatch fixture with a saved motif edit. They checked the standalone Visual Preview against the mounted SVG and compared rasterized chart output with the matching preview, allowing for rasterization differences between live text and outlines. They checked transparent margins and a Skipped Stitch, marker and ruler settings, the 3,000,000-byte boundary, outlined labels, Combined and Broken out Row 38, and identical bytes for the same section in both chart modes.
+
+| Browser download | Bytes | Intrinsic dimensions (px) | ViewBox |
+| --- | ---: | --- | --- |
+| `etoile-canvas-visual-preview.svg` | 1,097,684 | 200 × 124.49799 | `0 0 996 620` |
+| `etoile-canvas-section-5.svg` | 130,563 | 200 × 138.659793814433 | `0 0 776 538` |
+
+Profiled the base and candidate on the same machine with Vite production preview and headless Chromium. Each row shows three runs after a warmup. Tab timing starts at the Playwright click and includes two animation frames after the preview is visible. Download timing includes Playwright click and the browser download event. Checked five mounted charts, 3,564 Visual Preview bead faces, no page-level horizontal overflow on the charts tab, and completed files within the byte limit. The existing canvas benchmark has no download workload.
+
+| Viewport | Action | Base (ms) | Candidate (ms) |
+| --- | --- | --- | --- |
+| 1366 × 768 | Open Stringing Charts | 72, 73, 74 | 73, 71, 74 |
+| 1366 × 768 | Open Visual Preview | 162, 180, 180 | 178, 179, 179 |
+| 1366 × 768 | Download Visual Preview / Section 5 | — | 75, 73, 73 / 55, 53, 54 |
+| 390 × 844 | Open Stringing Charts | 73, 72, 74 | 105, 72, 74 |
+| 390 × 844 | Open Visual Preview | 180, 179, 213 | 163, 179, 180 |
+| 390 × 844 | Download Visual Preview / Section 5 | — | 74, 73, 73 / 55, 54, 53 |
+
+### Review handoff
+
+The working tree contains the uncommitted Artwork controls and request lifecycle, shared SVG delivery changes, Chromium regressions, and this checkpoint. The base remains `68e55d4fa7d60ee604812c4dccaf96392cb19d48`. Independent standards and spec reviews identified missing capture error feedback, cancellation that held the queue until its timer fired, and incomplete retry and Pattern-switch coverage. The fixes scope preparation and browser errors, release canceled work, and cover both artwork types through the affected transitions. The reviewers checked both native actions and the existing Import individual and ZIP callers. Follow-up reviews found no open issues.
+
+`npm run verify` passed 213 unit tests, lint, type checking, production build, 74 Chromium tests including the Import regressions, and the generated glyph check. Lint, the production build and `git diff --check` also passed after the final failure-message adjustment.
+
+### Human acceptance for #74
+
+All manual acceptance tests passed. Human review approved individual Visual Preview and Stringing Chart SVG downloads, saved-revision readiness, fidelity to the saved artwork, equivalent downloads in All sections and Single section modes, applied settings persistence, and Canva compatibility for these SVGs. No outstanding findings for #74.
+
+#### Acceptance walkthrough
+
+1. Run `npm run dev` and open the URL printed by Vite. Create a native Pattern named `Étoile / Canvas?`, add a Swatch, and open Artwork before coloring it. Confirm Download SVG is disabled. Return to Designer, use **Fill all**, then open Artwork again. Confirm **Save to export**, save the Pattern, and confirm **Ready to export**.
+2. In **Visual Preview**, click **Download SVG** and open `etoile-canvas-visual-preview.svg`. Compare the saved preview with the file, including upright letters, sparse rulers, transparent taper gaps, and the Terminal Bead below the regular bottom edge.
+3. In **Stringing Charts → All sections**, download Sections 1 and 5. Open both `.svg` files. Section 1 has the enabled First-Row Marker, and Section 5 has Rows 38 through 29 with Combined Row 38. Switch to **Single section**, select Section 5 and download it again. Keep the two copies of `etoile-canvas-section-5.svg` under different names or in different folders. Use `cmp` to check that their contents match byte for byte.
+4. In Artwork, stage **Broken out**, turn off the marker and rulers across the two tabs, and check that exports are disabled while the settings are pending. Apply the settings and check that exports are still disabled until you save. Download again and confirm the changed settings in the files. Reopen the saved Pattern and repeat one download to check that the same settings persist.
+5. Run the focused Chromium cases below for deterministic queued and active delivery, duplicate prevention, delayed errors and success, cancellation, retry and Pattern replacement. Review the uncommitted diff before approving a commit.
+
+```sh
+node --test --test-name-pattern='native (individual SVG|SVG|Stringing Chart retry)' tests/outline-editor.browser.mjs
+```

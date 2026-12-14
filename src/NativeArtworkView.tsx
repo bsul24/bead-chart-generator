@@ -6,6 +6,10 @@ import { isNativeSessionDirty, type NativeEditingSession } from "./lib/native-ed
 import { deriveNativeStringingCharts, layoutNativeStringingCharts, prepareNativeStringingCharts, type NativeStringingChartData } from "./lib/native-stringing-charts";
 import { renderNativeVisualPreviewSvg } from "./lib/native-visual-preview";
 import { NativeStringingChart } from "./NativeStringingChart";
+import { NativeSvgDownload } from "./NativeSvgDownload";
+import { useNativeSvgDownloads } from "./lib/use-native-svg-downloads";
+import { captureChartSvgDownload } from "./lib/chart-downloads";
+import { createSvgBlob, getPatternFileSlug } from "./lib/file-download";
 import NativeArtworkControls, { type ArtworkInput, type ArtworkSettingsError, type ArtworkTab, type DimensionDrafts, type DimensionField } from "./NativeArtworkControls";
 import { createDefaultNativeArtworkSettings, invalidVisualPreviewDimension, sameNativeArtworkSettings } from "./lib/native-artwork-settings";
 import { defaultFirstRowMarkerVisibility } from "./lib/native-pattern";
@@ -49,12 +53,36 @@ function chartSettingsError(charts: Extract<ReturnType<typeof deriveNativeString
 
 const tabs: readonly ArtworkTab[] = ["Visual Preview", "Stringing Charts"];
 
-function ChartPreviews({ charts, index, select, allSections, setAllSections }: {
+type SvgDownloads = ReturnType<typeof useNativeSvgDownloads>;
+
+function ChartPreview({ section, allSections, downloads }: {
+  section: NativeStringingChartData;
+  allSections: boolean;
+  downloads: SvgDownloads;
+}) {
+  const svg = useRef<SVGSVGElement>(null);
+  const label = `Stringing Section ${section.number}` as const;
+  return (
+    <article className="chart-preview">
+      <header className="chart-preview-heading">
+        {allSections && <h4>{label}</h4>}
+        <NativeSvgDownload downloads={downloads} artwork={label} capture={patternName =>
+          svg.current ? captureChartSvgDownload(svg.current, patternName, section.number) : undefined} />
+      </header>
+      <div className="chart-scroll" role="region" aria-label={`${label} preview`} tabIndex={0}>
+        <NativeStringingChart chart={section} artwork={svg} />
+      </div>
+    </article>
+  );
+}
+
+function ChartPreviews({ charts, index, select, allSections, setAllSections, downloads }: {
   charts: readonly NativeStringingChartData[];
   index: number;
   select: (index: number) => void;
   allSections: boolean;
   setAllSections: (all: boolean) => void;
+  downloads: SvgDownloads;
 }) {
   const chart = charts[index];
   const navigation = useRef<HTMLDivElement>(null);
@@ -107,12 +135,7 @@ function ChartPreviews({ charts, index, select, allSections, setAllSections }: {
         </>}
       </div>
       {(allSections ? charts : [chart]).map(section => (
-        <article className="chart-preview" key={section.number}>
-          {allSections && <h4>Stringing Section {section.number}</h4>}
-          <div className="chart-scroll" role="region" aria-label={`Stringing Section ${section.number} preview`} tabIndex={0}>
-            <NativeStringingChart chart={section} />
-          </div>
-        </article>
+        <ChartPreview key={section.number} section={section} allSections={allSections} downloads={downloads} />
       ))}
     </>
   );
@@ -262,10 +285,12 @@ export default function NativeArtworkView({ session, historyVersion, revisionCur
     if (!charts.ok || !preview.svg) return { message: "Resolve preview errors to export." };
     if (fonts !== "ready") return { message: "Chart fonts required for export." };
     if (dirty) return { message: "Save to export" };
-    if (!revisionCurrent || !capture) return { message: "Check the Pattern library and reopen the saved Pattern." };
+    if (!revisionCurrent || !capture || capture.name !== name) return { message: "Check the Pattern library and reopen the saved Pattern." };
     return { message: "Ready to export", revision: capture.revision };
   }
   const status = exportStatus();
+  // Readiness guarantees the mounted previews use the saved Pattern and applied settings.
+  const downloads = useNativeSvgDownloads(saved, status.revision !== undefined);
   const appliedVisualError: ArtworkSettingsError | undefined = preview.error
     ? { tab: "Visual Preview", field: "showColumnRulers", message: preview.error } : undefined;
   const appliedChartError = charts.ok ? undefined : chartSettingsError(charts);
@@ -354,7 +379,16 @@ export default function NativeArtworkView({ session, historyVersion, revisionCur
             <div className="native-artwork-preview native-tools">
               {id === "Visual Preview"
                 ? preview.svg
-                  ? <VisualPreview svg={preview.svg} />
+                  ? <>
+                    <NativeSvgDownload downloads={downloads} artwork="Visual Preview" capture={patternName => {
+                      const svg = preview.svg;
+                      return {
+                        filename: `${getPatternFileSlug(patternName)}-visual-preview.svg`,
+                        createBlob: () => createSvgBlob(svg, "This Visual Preview SVG is too large to upload to Canva."),
+                      };
+                    }} />
+                    <VisualPreview svg={preview.svg} />
+                  </>
                   : <p>Visual Preview unavailable with the applied settings.</p>
                 : <>
                   {fonts === "loading" && <p role="status">Loading chart fonts…</p>}
@@ -362,7 +396,7 @@ export default function NativeArtworkView({ session, historyVersion, revisionCur
                   {!charts.ok && <p>Charts unavailable with the applied layout.</p>}
                   {fonts === "ready" && charts.ok && lastIndex >= 0 &&
                     <ChartPreviews charts={charts.charts} index={selectedIndex} select={setSectionIndex}
-                      allSections={allSections} setAllSections={setAllSections} />}
+                      allSections={allSections} setAllSections={setAllSections} downloads={downloads} />}
                 </>}
             </div>
           </div>}

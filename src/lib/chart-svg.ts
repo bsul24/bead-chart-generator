@@ -1,20 +1,18 @@
+import { createSvgBlob, SvgExportError } from "./file-download";
 import { chartGlyphFaces, chartTypography } from "./chart-typography";
 
 const intrinsicWidth = 200;
-const maxSvgBytes = 3_000_000;
-
-export class ChartSvgError extends Error {}
 
 function outlineLabel(label: SVGTextElement, artwork: SVGSVGElement) {
   const weight = Number(label.getAttribute("font-weight") ?? chartTypography.fixedLabelWeight);
   const fontSize = Number(label.getAttribute("font-size") ?? chartTypography.fixedLabelFontSize);
   const face = weight === 400 || weight === 700 ? chartGlyphFaces[weight] : undefined;
-  if (!face) throw new ChartSvgError(`Roboto weight ${weight} is unavailable. Reload the page and try again.`);
+  if (!face) throw new SvgExportError(`Roboto weight ${weight} is unavailable. Reload the page and try again.`);
 
   const glyphs = [...(label.textContent ?? "")].map((character) => {
     const glyph = face.glyphs[character];
     if (!glyph) {
-      throw new ChartSvgError(`Roboto ${weight} is missing the chart label glyph ${JSON.stringify(character)}. Reload the page and try again.`);
+      throw new SvgExportError(`Roboto ${weight} is missing the chart label glyph ${JSON.stringify(character)}. Reload the page and try again.`);
     }
     return glyph;
   });
@@ -58,9 +56,6 @@ export function serializeChartSvg(artwork: SVGSVGElement) {
   for (const label of artwork.querySelectorAll("text")) outlineLabel(label, artwork);
 
   const markup = new XMLSerializer().serializeToString(artwork);
-  const svg = new Blob([markup], { type: "image/svg+xml;charset=utf-8" });
-  if (svg.size >= maxSvgBytes) {
-    throw new ChartSvgError("This SVG is too large to upload to Canva. Use fewer Crochet Rows per Stringing Section and try again.");
-  }
-  return svg;
+  return createSvgBlob(markup,
+    "This SVG is too large to upload to Canva. Use fewer Crochet Rows per Stringing Section and try again.");
 }

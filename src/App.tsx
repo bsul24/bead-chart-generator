@@ -8,7 +8,7 @@ import { getPatternLabelConstraints } from "./lib/chart-layout";
 import { resolveChartLayout } from "./lib/chart-layout-recovery";
 import { defaultChartLayoutSettings, type ChartLayoutSettings } from "./lib/chart-layout-settings";
 import { ChartArchiveError, downloadChartSvg, downloadChartSvgArchive } from "./lib/chart-downloads";
-import { ChartSvgError } from "./lib/chart-svg";
+import { SvgExportError } from "./lib/file-download";
 import { importPattern } from "./lib/pattern-import";
 import { findShoppingListDiscrepancies } from "./lib/shopping-list";
 import { defaultSectionSettings, deriveStringingSections, getRowsPerSectionError } from "./lib/stringing-sections";
@@ -122,7 +122,7 @@ function PatternImportWorkspace() {
       await downloadChartSvg(artwork, pattern.name, number);
     } catch (cause) {
       if (session === patternSession.current) {
-        error = cause instanceof ChartSvgError ? cause.message : "Try downloading again.";
+        error = cause instanceof SvgExportError ? cause.message : "Try downloading again.";
       }
     } finally {
       pendingDownloads.current.delete(number);

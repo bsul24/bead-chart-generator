@@ -1,5 +1,5 @@
-import { ChartSvgError, serializeChartSvg } from "./chart-svg";
-import { downloadBlob, getPatternFileSlug } from "./file-download";
+import { serializeChartSvg } from "./chart-svg";
+import { downloadBlob, getPatternFileSlug, SvgExportError } from "./file-download";
 
 const maxZipEntries = 0xffff;
 const maxZipBytes = 0xffffffff;
@@ -8,8 +8,8 @@ export class ChartArchiveError extends Error {}
 
 let downloadQueue = Promise.resolve();
 
-function enqueueDownload(download: () => void | Promise<void>) {
-  // Keep the ZIP and its section generation together on the shared queue.
+export function enqueueDownload(download: () => void | Promise<void>) {
+  // Keep generation and browser delivery together on the shared queue.
   const result = downloadQueue.then(download);
   downloadQueue = result.catch(() => {});
   return result;
@@ -23,15 +23,20 @@ function generateSectionSvg(artwork: SVGSVGElement) {
   try {
     return serializeChartSvg(artwork);
   } catch (cause) {
-    if (cause instanceof ChartSvgError) throw cause;
-    throw new ChartSvgError("The browser could not generate the SVG. Try downloading again.", { cause });
+    if (cause instanceof SvgExportError) throw cause;
+    throw new SvgExportError("The browser could not generate the SVG. Try downloading again.", { cause });
   }
 }
 
-export async function downloadChartSvg(svg: SVGSVGElement, patternName: string, sectionNumber: number) {
+export function captureChartSvgDownload(svg: SVGSVGElement, patternName: string, sectionNumber: number) {
   const artwork = svg.cloneNode(true) as SVGSVGElement;
   const filename = getSectionFilename(getPatternFileSlug(patternName), sectionNumber);
-  return enqueueDownload(() => downloadBlob(generateSectionSvg(artwork), filename));
+  return { filename, createBlob: () => generateSectionSvg(artwork.cloneNode(true) as SVGSVGElement) };
+}
+
+export async function downloadChartSvg(svg: SVGSVGElement, patternName: string, sectionNumber: number) {
+  const snapshot = captureChartSvgDownload(svg, patternName, sectionNumber);
+  return enqueueDownload(() => downloadBlob(snapshot.createBlob(), snapshot.filename));
 }
 
 export async function downloadChartSvgArchive(
@@ -71,7 +76,7 @@ export async function downloadChartSvgArchive(
           zip.add(entry);
           entry.push(bytes, true);
         } catch (cause) {
-          const detail = cause instanceof ChartSvgError || cause instanceof ChartArchiveError
+          const detail = cause instanceof SvgExportError || cause instanceof ChartArchiveError
             ? cause.message
             : "Could not add the SVG to the ZIP. Try downloading all SVGs again.";
           throw new ChartArchiveError(`Could not export Stringing Section ${number}. ${detail}`, { cause });
