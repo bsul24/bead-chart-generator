@@ -13,6 +13,18 @@ export function getPatternFileSlug(patternName: string) {
     .replace(/[^a-z0-9]+/g, "-").slice(0, 100).replace(/^-|-$/g, "") || "pattern";
 }
 
+export function yieldForDownloadFeedback(signal?: AbortSignal) {
+  return new Promise<void>(resolve => {
+    const timeout = window.setTimeout(complete, 0);
+    signal?.addEventListener("abort", complete, { once: true });
+    function complete() {
+      window.clearTimeout(timeout);
+      signal?.removeEventListener("abort", complete);
+      resolve();
+    }
+  });
+}
+
 export function downloadBlob(blob: Blob, filename: string) {
   const downloadUrl = URL.createObjectURL(blob);
   try {
