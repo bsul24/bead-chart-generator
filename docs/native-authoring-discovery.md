@@ -227,3 +227,50 @@ The first full run passed 211 unit tests, lint, build, 59 Chromium tests and the
 After review, `npm run verify` passed 212 unit tests, lint, the production build, 59 Chromium tests and the glyph check. `git diff --check` passed. Both independent follow-up reviews found no open issues.
 
 **Human acceptance passed for #72.** All manual visual checks passed for Combined and Broken out Row 38 with uniform and mixed assignments, First-Row Marker visibility and contrast, section boundaries, wrapping, reading cues, incomplete Pattern placeholders and format-dependent label fit. The changes remain uncommitted pending commit approval.
+
+## Issue #73 implementation checkpoint
+
+Base SHA `e99d27aa0732bc05441b19dc3df110529d029a5b`. Started clean after #72. [Artwork review](https://github.com/bsul24/bead-chart-generator/issues/73) · [Approved workflow and ownership](prototypes/native-artwork-45.md#native-artwork-workflow-and-saved-ownership) · [Decisions and superseded proposals](#issue-45-restart-checkpoint) · [Saved eligibility](#issue-69-implementation-checkpoint) · [Session and library](#issue-70-implementation-checkpoint) · [Visual Preview](#issue-71-implementation-checkpoint) · [Label fit](#issue-72-implementation-checkpoint)
+
+| Event | Ownership and visible result |
+| --- | --- |
+| Designer → Artwork → Designer | Cancel active gestures. Preserve the session, history and view preferences. Derive both previews and quantities from the same working Pattern or its matching saved capture. Locate a missing ID by focusing and scrolling to its projected paint button at the current Seam Offset. Leaving Artwork discards unapplied input. |
+| Enter settings or change Row 38 format | Keep temporary values local. Check dimensions, grouping and actual label fit before applying together as one history entry. While pending, show applied previews and block readiness. Discard restores applied values. If an applied preview fails initially or after a design edit, explain the failure, keep controls usable and omit that output. |
+| Edit, move motif, undo or redo | Replace derived results and clear obsolete drafts. Recheck completeness, renderability and saved equality. Never reuse earlier assignments. Missing positions or legacy geometry keep quantities Partial. |
+| Save, conflict, copy or retry | Workspace captures applied settings even for incomplete Patterns. Existing write lock, session identity and request order protect against overlap and late results. Failure retains edits and history. Successful save or copy updates the baseline. Only a matching complete saved revision with valid previews and no pending input is ready. |
+| Open, create, restore or upgrade | Successful replacement starts a keyed designer session. Replace all view state. Upgrade preserves the original and requires assigning and saving the new terminal. Existing file request guards reject late reads. Cancel or failure leaves current edits available. |
+| Visit Import | Preserve the native session and view independently of Import settings. Native writes still belong to the initiating session. |
+
+The regression seam is the browser workflow in #73, including visible SVG contents, quantities, controls, recovery and readiness. Downloads remain with #74 and #75.
+
+### Review handoff for #73
+
+The uncommitted changes cover the workspace and [Artwork view](../src/NativeArtworkView.tsx), [settings form](../src/NativeArtworkControls.tsx), styling, shared font loading with Import, Chromium regressions and this checkpoint. No new persistence format or export requests. The form owns unapplied input only. Apply commits one session edit, including marker visibility. Undo and redo reset pending input. Saving writes only applied values. A successful conflict copy preserves history and pending input through its rename. A changed library blocks readiness until refreshed and checked against the session revision.
+
+Reviewed save, failed write, conflict, copy, restore, upgrade, replacement, undo, redo and navigation together. The first review identified pending input lost on copy rename and a restored Pattern whose trailing Skipped Stitches push ruler endpoints beyond the frame. The history cursor now owns draft validity across saves. Frame validation now checks both initial failure and subsequent ruler changes. The fourth browser regression covers both directions of ruler recovery and the two-tab conflict path. A single readiness decision now supplies the visible message and eligible revision.
+
+Interaction profile on this machine used a production Vite preview, headless pinned Chromium at 1920 × 1080, a fresh pilot with two Swatches and Fill all B. Each round trip used two Playwright button clicks, waiting two animation frames after each. After one warmup, Designer → Import → Designer took 257, 276, 276 ms at the base and 256, 276, 260 ms with the changes. Designer → Artwork → Designer is new and took 477, 442, 511 ms. All returns retained 3,564 B assignments. Each Artwork visit showed the Visual Preview and five charts. The existing gesture benchmark does not cover view navigation. These wall times include automation overhead. Checked settings at 1366 and 390 px viewport widths and widened the dimension inputs to display all default digits.
+
+Final `npm run verify` passed 212 unit tests, lint, type checking, the production build, 63 Chromium tests and the glyph check. `git diff --check` passed. A separate production walkthrough at Seam Offset 94 confirmed that 37:7 received focus and was visible at its center. Turning off rulers, the marker and partial merge removed 40 ruler labels and one marker, changed five sections to six and left A 1 and B 3,563 unchanged. Broken out showed both (4)IB corners. Independent standards and spec follow-ups found no open issues.
+
+### Human acceptance for #73
+
+**Human acceptance passed for #73.** All manual tests passed. No correctness issues were identified. The implementation remains uncommitted pending commit approval.
+
+#### Acceptance walkthrough
+
+1. Run `npm run dev` and open the local URL in Chromium. Under Native Pattern editor, create a uniquely named test Pattern. Add Swatches A `#abc` and B `#b25`. Paint one bead, change Seam Offset and open Artwork. Check the Partial quantities and both previews. Save Pattern should succeed without enabling final artwork.
+2. Choose an unassigned row and slot. Select **Locate in designer**. Check that the corresponding bead is visible and focused with the seam unchanged. Press Space to paint it. Select B and Fill all. Paint one A on a regular row away from the edges. Check **Save to export**, A 1, B 3,563, total 3,564. Save and check **Ready to export**.
+3. Enter width 9, then try 0 rows per section. Confirm a correction, disabled Apply and retained previews. Correct to width 8.2, height 11 and seven rows. Turn off rulers, marker and final partial merge. Choose Broken out and apply. Check six charts, Rows 38 through 36 in the last one, two (4)IB groups in Row 38 and unchanged quantities. Undo and redo should toggle all changes together. Visit Import and return. Save, reopen the Pattern and check the same output.
+4. In Designer select the motif tool, designate B as background and drag A a few slots. Verify both previews reflect the move, quantities stay constant and readiness returns only after saving. Reopen to compare. Start an invalid input, open another Pattern and check that its settings, quantities and previews stand alone.
+5. Run `node --test --test-name-pattern="native Artwork" tests/outline-editor.browser.mjs` for the repeatable failure and fixture checks. These use isolated Chromium contexts for quota failure and retry, the 52-unit Combined label at width 49, restored ruler overflow, two-tab conflicts, and the original 71-bead final row. The upgraded copy requires locating, assigning and saving 38:96. Reopening the original still gives Partial 3,563. No native SVG or ZIP buttons are expected.
+
+### Artwork usability follow-up before #74
+
+These product improvements are for a separate ticket before [#74](https://github.com/bsul24/bead-chart-generator/issues/74). All #73 acceptance criteria remain satisfied. The precise layout will be decided separately.
+
+- Add **Reset to defaults** for all Artwork settings. Keep **Discard input** available to return to the currently applied settings.
+- Consider separate **Visual Preview** and **Stringing Charts** tabs within one Artwork workspace. Both tabs must share the same working Pattern and saved revision.
+- Keep each artwork’s settings beside its preview so Karli can adjust settings and inspect the result without repeatedly scrolling.
+- Consider section navigation so Karli can go directly to an individual Stringing Chart.
+- Move bead width, bead height and Chart Layout Settings under **Advanced settings**. Retain these controls until production acceptance establishes whether they are needed.

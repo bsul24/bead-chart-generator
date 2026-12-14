@@ -3100,3 +3100,265 @@ test("standalone Visual Preview keeps upright A–Z outlines inside the rotated 
   });
   assert.deepEqual(failures, []);
 });
+
+const nativeButton = (page, name) => page.getByRole("button", { name, exact: true });
+
+test("native Artwork locates an Unassigned Bead Position at a nonzero Seam Offset and only readies a complete saved revision", async (t) => {
+  const page = await openNativePainting(t);
+  const click = (name) => nativeButton(page, name).click();
+  await page.getByRole("slider", { name: "Seam Offset" }).press("End");
+  await click("Artwork");
+  const view = page.locator(".native-artwork");
+  await view.getByText("Partial Stringing Quantities").waitFor();
+  assert.equal(await view.locator("svg").count(), 6);
+  await click("Save Pattern");
+  await page.getByText("Saved to this browser").waitFor();
+  assert.equal(await view.getByText(/Ready to export/).count(), 0);
+  await click("Locate in designer");
+  assert.ok(await isFocused(nativeSlot(page, "1:1")));
+  assert.equal(await page.getByRole("slider", { name: "Seam Offset" }).inputValue(), "94");
+  await page.keyboard.press("Space");
+  assert.equal(await nativeColor(page, "1:1"), "Bead Letter B");
+  await click("Fill all");
+  await click("Artwork");
+  await view.getByText(/Save to export/).waitFor();
+  await view.getByText("B 3,564").waitFor();
+  await click("Save Pattern");
+  await view.getByText(/Ready to export/).waitFor();
+  await undoNative(page).click();
+  await view.getByText("Partial Stringing Quantities").waitFor();
+  await redoNative(page).click();
+  await view.getByText(/Ready to export/).waitFor();
+});
+
+async function nativeOutputs(page) {
+  return page.locator(".native-artwork").evaluate(view => ({
+    visual: view.querySelector(".native-visual svg")?.outerHTML,
+    sections: [...view.querySelectorAll(".chart-preview svg")].map(svg => svg.outerHTML),
+    quantities: view.querySelector('[aria-labelledby="native-quantities"]').innerText,
+  }));
+}
+
+test("native Artwork keeps applied previews during invalid input and failed saves, then reopens a motif revision", async (t) => {
+  const page = await openNativePainting(t);
+  const click = (name) => nativeButton(page, name).click();
+  const view = page.locator(".native-artwork");
+  const width = view.getByLabel("Bead width", { exact: true });
+  const rows = view.getByLabel("Crochet Rows per Stringing Section");
+  const ready = view.getByText(/Ready to export/);
+  await click("Fill all");
+  await page.getByRole("combobox", { name: "Paint Swatch" }).selectOption("A");
+  await nativeSlot(page, "2:10").click();
+  await click("Save Pattern");
+  await click("Artwork");
+  await ready.waitFor();
+  const original = await nativeOutputs(page);
+  await width.fill("9");
+  await view.getByRole("alert").filter({ hasText: /width/ }).waitFor();
+  assert.ok(await nativeButton(page, "Apply settings").isDisabled());
+  assert.equal(await ready.count(), 0);
+  assert.deepEqual(await nativeOutputs(page), original);
+  await width.fill("8.2");
+  await view.getByLabel("Bead height").fill("11");
+  await rows.fill("0");
+  await view.getByRole("alert").filter({ hasText: /positive whole/ }).waitFor();
+  await rows.fill("8");
+  await view.getByLabel(/Merge final/).uncheck();
+  await view.getByLabel("Show column rulers").uncheck();
+  await view.getByLabel("Show First-Row Marker").uncheck();
+  await view.getByLabel("Row 38 format").selectOption("broken-out");
+  await click("Apply settings");
+  await view.getByText(/Save to export/).waitFor();
+  const applied = await nativeOutputs(page);
+  assert.match(applied.visual, /width="8.2" height="11"/);
+  assert.match(applied.sections.at(-1), /\(4\)IB/);
+  assert.notDeepEqual(applied.sections[0], original.sections[0]);
+  await width.fill("");
+  await click("Undo");
+  assert.deepEqual(await nativeOutputs(page), original);
+  assert.equal(await width.inputValue(), "8.43364");
+  await click("Redo");
+  await click("Import workspace");
+  await click("Native Pattern editor");
+  await failNativeWrites(page);
+  await click("Save Pattern");
+  await page.getByRole("alert").filter({ hasText: /Could not save/ }).waitFor();
+  assert.deepEqual(await nativeOutputs(page), applied);
+  assert.equal(await ready.count(), 0);
+  await page.evaluate(() => { window.failNativeSave = false; });
+  await click("Save Pattern");
+  await ready.waitFor();
+  const revision = () => view.getByRole("status").getAttribute("data-revision");
+  const first = await revision();
+  assert.ok(first);
+  await openSavedNative(page, "Canvas test");
+  await click("Artwork");
+  await ready.waitFor();
+  assert.deepEqual(await nativeOutputs(page), applied);
+  assert.equal(await revision(), first);
+  await click("Designer");
+  await click("Select motif");
+  await page.getByRole("checkbox", { name: "Bead Letter B" }).check();
+  await nativeSlot(page, "2:10").click();
+  await beginMotifDrag(page, "2:10", "2:14");
+  await page.mouse.up();
+  await click("Artwork");
+  await view.getByText(/Save to export/).waitFor();
+  const moved = await nativeOutputs(page);
+  assert.notEqual(moved.visual, applied.visual);
+  assert.notEqual(moved.sections[0], applied.sections[0]);
+  assert.equal(moved.quantities, applied.quantities);
+  await view.getByText("A 1", { exact: true }).waitFor();
+  await view.getByText("B 3,563").waitFor();
+  await click("Save Pattern");
+  await ready.waitFor();
+  assert.notEqual(await revision(), first);
+  await openSavedNative(page, "Canvas test");
+  await click("Artwork");
+  await ready.waitFor();
+  assert.deepEqual(await nativeOutputs(page), moved);
+});
+
+test("native Artwork recovers from initial Combined label overflow and drops drafts on Pattern switches and legacy upgrade", async (t) => {
+  const page = await openNativePainting(t);
+  const click = (name) => nativeButton(page, name).click();
+  await page.getByRole("combobox", { name: "Paint Swatch" }).selectOption("A");
+  await click("Fill all");
+  await click("Save Pattern");
+  const backup = JSON.parse(await (await downloadNativeBackup(page)).contents);
+  const { pattern } = backup;
+  pattern.name = "Wide label";
+  for (const letter of "CDEFGHIJKLMNOPQRSTUVW") pattern.swatches[letter] = "#112233";
+  for (let slot = 26; slot <= 31; slot++) pattern.paint[`38:${slot}`] = "W";
+  pattern.indicatorBeadLetter = "W";
+  await click("Restore a backup");
+  await chooseNativeBackup(page, backup);
+  await click("Restore Pattern");
+  await click("Artwork");
+  const view = page.locator(".native-artwork");
+  const format = view.getByLabel("Row 38 format");
+  const fit = view.getByRole("alert").filter({ hasText: "at least 52 for (10)W" });
+  const ready = view.getByText(/Ready to export/);
+  await fit.waitFor();
+  assert.equal(await view.locator(".chart-preview").count(), 0);
+  assert.equal(await ready.count(), 0);
+  await format.selectOption("broken-out");
+  await click("Apply settings");
+  const broken = await nativeOutputs(page);
+  assert.match(broken.sections.at(-1), /\(6\)W/);
+  await format.selectOption("combined");
+  await fit.waitFor();
+  assert.ok(await nativeButton(page, "Apply settings").isDisabled());
+  assert.deepEqual(await nativeOutputs(page), broken);
+  await view.getByText("Chart Layout Settings").click();
+  const width = view.getByRole("spinbutton", { name: "Bead Group width" });
+  await width.fill("52");
+  await click("Apply settings");
+  await click("Save Pattern");
+  await ready.waitFor();
+  assert.match((await nativeOutputs(page)).sections.at(-1), /\(10\)W/);
+  await width.fill("39");
+  await openSavedNative(page, "Canvas test");
+  await click("Artwork");
+  await ready.waitFor();
+  assert.equal(await view.getByRole("alert").count(), 0);
+  await view.getByText("A 3,564").waitFor();
+  assert.match((await nativeOutputs(page)).sections.at(-1), /\(72\)A/);
+
+  pattern.name = "Earlier pilot";
+  backup.version = 1;
+  delete pattern.geometry.terminalPlacement;
+  pattern.geometry.designRows.at(-1).slots.pop();
+  delete pattern.paint["38:96"];
+  pattern.artworkSettings.chartLayout.groupWidth = 52;
+  await click("Restore a backup");
+  await chooseNativeBackup(page, backup);
+  await click("Restore Pattern");
+  await click("Artwork");
+  await view.getByText("Partial Stringing Quantities").waitFor();
+  await view.getByText("Total 3,563").waitFor();
+  assert.equal(await ready.count(), 0);
+  page.once("dialog", dialog => dialog.accept());
+  await click("Upgrade as a copy");
+  await click("Artwork");
+  await view.getByText("Partial Stringing Quantities").waitFor();
+  await click("Locate in designer");
+  assert.ok(await isFocused(nativeSlot(page, "38:96")));
+  await page.keyboard.press("Space");
+  await click("Artwork");
+  await view.getByText(/Save to export/).waitFor();
+  await click("Save Pattern");
+  await ready.waitFor();
+  await view.getByText("A 3,564").waitFor();
+  await openSavedNative(page, "Earlier pilot");
+  await click("Artwork");
+  await view.getByText("Total 3,563").waitFor();
+});
+
+test("native Artwork retains a fitting preview when rulers overflow and requires a current revision after a conflict", async (t) => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  const page = await context.newPage();
+  page.setDefaultTimeout(4000);
+  await page.goto(url);
+  const click = (name) => nativeButton(page, name).click();
+  await click("Native Pattern editor");
+  await click("Restore a backup");
+  await chooseNativeBackup(page, {
+    format: "bead-chart-generator:native-pattern", version: 1,
+    pattern: {
+      name: "Wide taper",
+      geometry: {
+        dimensions: { stitchesAround: 100, designRowCount: 1, beadSize: "8/0", bottomDepth: 1 },
+        firstRowMarkerId: "1:1",
+        designRows: [{ rowNumber: 1, slots: Array.from({ length: 100 }, (_, index) => ({
+          id: `1:${index + 1}`, slotNumber: index + 1, role: index ? "skipped-stitch" : "bead",
+        })) }],
+      },
+      paint: { "1:1": "A" }, swatches: { A: "#112233" },
+      showFirstRowMarker: true,
+    },
+  });
+  await click("Restore Pattern");
+  await click("Artwork");
+  const view = page.locator(".native-artwork");
+  const ready = view.getByText(/Ready to export/);
+  await view.getByRole("alert").filter({ hasText: /column rulers/ }).waitFor();
+  await view.getByLabel("Bead height").fill("12.4");
+  assert.ok(await nativeButton(page, "Apply settings").isDisabled());
+  await view.getByLabel("Show column rulers").uncheck();
+  await click("Apply settings");
+  await click("Save Pattern");
+  await ready.waitFor();
+  const original = await nativeOutputs(page);
+  await view.getByLabel("Show column rulers").check();
+  await view.getByRole("alert").filter({ hasText: /frame/ }).waitFor();
+  assert.ok(await nativeButton(page, "Apply settings").isDisabled());
+  await click("Discard input");
+  assert.deepEqual(await nativeOutputs(page), original);
+  await ready.waitFor();
+
+  const other = await context.newPage();
+  await other.goto(url);
+  await nativeButton(other, "Native Pattern editor").click();
+  await openSavedNative(other, "Wide taper");
+  await other.getByLabel("Show First-Row Marker").uncheck();
+  await nativeButton(other, "Save Pattern").click();
+  await nativeButton(page, "Refresh Pattern library").waitFor();
+  assert.equal(await ready.count(), 0);
+  await click("Refresh Pattern library");
+  assert.equal(await ready.count(), 0);
+  await view.getByLabel("Bead height").fill("11");
+  await click("Apply settings");
+  await click("Save Pattern");
+  await nativeButton(page, "Save as a copy").waitFor();
+  assert.equal(await ready.count(), 0);
+  await view.getByLabel("Bead height").fill("12");
+  await click("Save as a copy");
+  await page.getByRole("heading", { name: "Wide taper (2)" }).waitFor();
+  assert.equal(await view.getByLabel("Bead height").inputValue(), "12");
+  assert.equal(await ready.count(), 0);
+  await click("Discard input");
+  await ready.waitFor();
+  assert.match((await nativeOutputs(page)).visual, /height="11"/);
+});

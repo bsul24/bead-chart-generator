@@ -307,3 +307,56 @@
   opacity: 0.5;
   cursor: default;
 }
+
+.native-navigation {
+  margin-block: 1rem;
+}
+
+.native-editor .native-unassigned:focus::before {
+  outline: 3px solid #0d6c56;
+  outline-offset: 1px;
+}
+
+.native-artwork {
+  max-width: 72rem;
+  margin-inline: auto;
+}
+
+.native-artwork h3 {
+  border-top: 1px solid #d5ded7;
+  padding-top: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.native-artwork .swatch-sample {
+  display: inline-block;
+  margin-right: 0.4rem;
+  vertical-align: middle;
+}
+
+.native-visual {
+  overflow-x: auto;
+}
+
+.native-visual svg {
+  display: block;
+  width: 100%;
+  min-width: 996px;
+  height: auto;
+}
+
+.native-dimensions .section-size input {
+  width: 8rem;
+}
+
+.native-settings .customization-group > :not(summary) {
+  margin: 0.75rem;
+}
+
+.native-editor .native-settings .customization-group button {
+  margin: 0 0.75rem 0.75rem;
+}
+
+.native-settings input[type="checkbox"] {
+  accent-color: #176551;
+}

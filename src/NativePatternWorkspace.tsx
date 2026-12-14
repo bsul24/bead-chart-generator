@@ -59,6 +59,7 @@ import { nativeBandPitch, projectNativeDesign, type NativeMotifTranslation } fro
 import { isLegacyPilotGeometry, pilotPatternGeometry } from "./lib/pilot-pattern-geometry";
 import { getSwatch, previewPlaceholderFill } from "./lib/swatches";
 import type { DesignSlot, NativePattern, NativePatternGeometry, PositionId } from "./types/pattern";
+import NativeArtworkView from "./NativeArtworkView";
 import "./NativePatternWorkspace.css";
 
 function describeGeometry({ stitchesAround, designRowCount, beadSize, bottomDepth }: NativePatternGeometry["dimensions"]) {
@@ -342,7 +343,10 @@ export default function NativePatternWorkspace() {
         )}
         {editor && (
           <div hidden={creating || restoring}>
-            <NativePatternEditor key={editor.session.id} editor={editor} transition={transitionEditor} commitEdit={commitEdit}
+            <NativePatternEditor key={editor.session.id} editor={editor}
+              revisionCurrent={!library.stale && !library.readFailed &&
+                findSavedNativePattern(library.patterns, editor.session.pattern.name)?.revision === editor.session.saved?.revision}
+              transition={transitionEditor} commitEdit={commitEdit}
               undo={editor.session.undo ? () => updateSession(undoNativeEdit) : undefined}
               redo={editor.session.redo ? () => updateSession(redoNativeEdit) : undefined}
               actions={
@@ -437,8 +441,9 @@ function describeMotifPlacement(placement: NativeMotifPlacement) {
   return details || `${placement.landed.size} bead ${placement.landed.size === 1 ? "position" : "positions"} ready to place.`;
 }
 
-function NativePatternEditor({ editor, transition, commitEdit, undo, redo, actions }: {
+function NativePatternEditor({ editor, revisionCurrent, transition, commitEdit, undo, redo, actions }: {
   editor: NativeEditorState;
+  revisionCurrent: boolean;
   transition: (update: NativeEditorTransition) => void;
   commitEdit: (edit: (pattern: NativePattern) => NativePattern) => void;
   undo?: () => void;
@@ -446,6 +451,7 @@ function NativePatternEditor({ editor, transition, commitEdit, undo, redo, actio
   actions: ReactNode;
 }) {
   const { session: { pattern }, motif: { positions: selectedPositions, background, duplicating } } = editor;
+  const [artworkOpen, setArtworkOpen] = useState(false);
   const restoreLetter = getNativeMotifRestoreLetter(editor);
   const [selectedLetter, setSelectedLetter] = useState("");
   const [swatchInput, setSwatchInput] = useState("");
@@ -787,6 +793,42 @@ function NativePatternEditor({ editor, transition, commitEdit, undo, redo, actio
         <div>{actions}</div>
       </header>
 
+      <div className="native-tools native-navigation">
+        <div className="native-tool-row">
+          <div className="native-tool-row" role="group" aria-label="Pattern view">
+            <button type="button" className="secondary-button" aria-pressed={!artworkOpen}
+              onClick={() => setArtworkOpen(false)}>Designer</button>
+            <button type="button" className="secondary-button" aria-pressed={artworkOpen} onClick={() => {
+              cancelGesture();
+              setPlacementMessage("");
+              setArtworkOpen(true);
+            }}>Artwork</button>
+          </div>
+          <div className="native-tool-row" role="group" aria-label="Edit history">
+            <button type="button" className="secondary-button" disabled={!undo} onClick={() => {
+              cancelGesture();
+              setPlacementMessage("");
+              undo?.();
+            }}>Undo</button>
+            <button type="button" className="secondary-button" disabled={!redo} onClick={() => {
+              cancelGesture();
+              setPlacementMessage("");
+              redo?.();
+            }}>Redo</button>
+          </div>
+        </div>
+      </div>
+      {artworkOpen && <NativeArtworkView session={editor.session} commitEdit={commitEdit} revisionCurrent={revisionCurrent}
+        locate={(id) => {
+          flushSync(() => {
+            setTool("paint");
+            setArtworkOpen(false);
+          });
+          const bead = canvas.current?.querySelector<HTMLButtonElement>(`button[data-position-id="${id}"]`);
+          bead?.focus({ preventScroll: true });
+          bead?.scrollIntoView({ block: "center", inline: "center" });
+        }} />}
+      <div hidden={artworkOpen}>
       <div className="native-tools">
         <form className="native-swatch-form" onSubmit={(event) => {
           event.preventDefault();
@@ -849,18 +891,6 @@ function NativePatternEditor({ editor, transition, commitEdit, undo, redo, actio
               cancelGesture();
               setTool("select");
             }}>Select motif</button>
-          </div>
-          <div className="native-tool-row" role="group" aria-label="Edit history">
-            <button type="button" className="secondary-button" disabled={!undo} onClick={() => {
-              cancelGesture();
-              setPlacementMessage("");
-              undo?.();
-            }}>Undo</button>
-            <button type="button" className="secondary-button" disabled={!redo} onClick={() => {
-              cancelGesture();
-              setPlacementMessage("");
-              redo?.();
-            }}>Redo</button>
           </div>
         </div>
         {tool === "select" && letters.length > 0 && (
@@ -980,6 +1010,7 @@ function NativePatternEditor({ editor, transition, commitEdit, undo, redo, actio
           ))}
           <canvas ref={motifPreview} className="native-motif-preview" aria-hidden="true" hidden />
         </div>
+      </div>
       </div>
     </section>
   );
