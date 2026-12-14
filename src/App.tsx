@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import ChartLayoutControls from "./ChartLayoutControls";
 import { describeBeadGroup, formatBeadGroupLabel } from "./lib/bead-group-label";
 import { reconcileOutlines } from "./lib/bead-group-outlines";
-import { loadChartFonts } from "./lib/chart-fonts";
+import { useChartFonts } from "./lib/chart-fonts";
 import { getPatternLabelConstraints } from "./lib/chart-layout";
 import { resolveChartLayout } from "./lib/chart-layout-recovery";
 import { defaultChartLayoutSettings, type ChartLayoutSettings } from "./lib/chart-layout-settings";
@@ -79,15 +79,7 @@ function PatternImportWorkspace() {
   const pendingDownloads = useRef(new Set<number | "all">());
   const [sectionDownloads, setSectionDownloads] = useState<Partial<Record<number, "working" | { error: string }>>>({});
   const [batchDownload, setBatchDownload] = useState<{ progress: string } | { error: string }>();
-  const [chartFonts, setChartFonts] = useState<"loading" | "ready" | "failed">("loading");
-  useEffect(() => {
-    let active = true;
-    void loadChartFonts().then(
-      () => { if (active) setChartFonts("ready"); },
-      () => { if (active) setChartFonts("failed"); },
-    );
-    return () => { active = false; };
-  }, []);
+  const chartFonts = useChartFonts();
   const pattern = lastImport?.pattern;
   const patternRows = pattern?.rows;
   const labelConstraints = useMemo(() => getPatternLabelConstraints(patternRows ?? []), [patternRows]);
