@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
-import { getChartLayoutError, getPermittedLayoutRange, type PatternLabelConstraints } from "./lib/chart-layout";
+import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { getChartLayoutError, getPermittedLayoutRange, getRecoveryLayoutRange, type PatternLabelConstraints } from "./lib/chart-layout";
 import { chartLayoutFields, type ChartLayoutSettings } from "./lib/chart-layout-settings";
 
 type LayoutField = keyof ChartLayoutSettings;
+export type ChartLayoutDrafts = Partial<Record<LayoutField, string>>;
 
 export default function ChartLayoutControls({
   settings,
@@ -19,33 +20,71 @@ export default function ChartLayoutControls({
   onReset: () => void;
   onApplySuggestion: () => void;
 }) {
-  const [drafts, setDrafts] = useState<Partial<Record<LayoutField, string>>>({});
-  const controls = useMemo(() => chartLayoutFields.map(({ key, label }) => ({
-    key,
-    label,
-    ...getPermittedLayoutRange(settings, key, constraints),
-  })), [settings, constraints]);
+  const [drafts, setDrafts] = useState<ChartLayoutDrafts>();
+  return (
+    <>
+      <ChartLayoutFields settings={settings} constraints={constraints} isSuggestion={isSuggestion}
+        drafts={drafts} setDrafts={setDrafts} onChange={onChange} />
+      <div className="chart-layout-actions">
+        {isSuggestion && (
+          <button type="button" onClick={() => {
+            setDrafts(undefined);
+            onApplySuggestion();
+          }}>Apply suggested layout</button>
+        )}
+        <button type="button" onClick={() => {
+          setDrafts(undefined);
+          onReset();
+        }}>Reset layout</button>
+      </div>
+    </>
+  );
+}
 
-  function applyNumericValue(field: LayoutField, value: number) {
+export function ChartLayoutFields({
+  settings, constraints, drafts, setDrafts, onChange, isSuggestion, staged, idPrefix = "chart", announceErrors = true,
+}: {
+  settings: ChartLayoutSettings;
+  constraints: PatternLabelConstraints;
+  drafts?: ChartLayoutDrafts;
+  setDrafts: Dispatch<SetStateAction<ChartLayoutDrafts | undefined>>;
+  onChange: (settings: ChartLayoutSettings, group?: symbol) => void;
+  isSuggestion?: boolean;
+  staged?: boolean;
+  idPrefix?: string;
+  announceErrors?: boolean;
+}) {
+  const dragGroup = useRef<symbol>(undefined);
+  const controls = useMemo(() => {
+    const recovering = Boolean(getChartLayoutError(settings, constraints));
+    return chartLayoutFields.map(field => {
+      const range = recovering ? getRecoveryLayoutRange(settings, field.key, constraints)
+        : getPermittedLayoutRange(settings, field.key, constraints);
+      return { ...field, range };
+    });
+  }, [settings, constraints]);
+
+  function applyNumericValue(field: LayoutField, value: number, group?: symbol) {
     const next = { ...settings, [field]: value };
     if (getChartLayoutError(next, constraints)) return;
-    if (value !== settings[field]) onChange(next);
+    if (value !== settings[field]) onChange(next, group);
   }
 
   function clearDraft(field: LayoutField) {
-    setDrafts((current) => current[field] === undefined ? current : { ...current, [field]: undefined });
+    setDrafts((current) => current?.[field] === undefined ? current : { ...current, [field]: undefined });
   }
 
   return (
     <>
-      <p>Sliders and valid numeric edits update the previews immediately.</p>
+      {!staged && <p>Sliders and valid numeric edits update the previews immediately.</p>}
       <div className="chart-layout-fields">
-        {controls.map(({ key, label, min, max }) => {
-          const draft = drafts[key];
+        {controls.map(({ key, label, min, max, range }) => {
+          const recoveringBound = range && (settings[key] < range.min || settings[key] > range.max);
+          const draft = drafts?.[key];
           const draftValue = draft ? Number(draft) : NaN;
           const error = draft === undefined ? undefined : getChartLayoutError({ ...settings, [key]: draftValue }, constraints);
           const awaitingApply = draft !== undefined && !error && draftValue !== settings[key];
-          const inputId = `chart-${key}`;
+          const inputId = `${idPrefix}-${key}`;
           const labelId = `${inputId}-label`;
           const rangeId = `${inputId}-range`;
           const feedbackId = `${inputId}-feedback`;
@@ -55,23 +94,43 @@ export default function ChartLayoutControls({
               <div className="chart-layout-inputs">
                 <input
                   type="range"
-                  min={min}
-                  max={max}
+                  min={range?.min ?? min}
+                  max={range?.max ?? max}
+                  disabled={!range}
                   step={1}
                   value={settings[key]}
                   aria-labelledby={labelId}
                   aria-describedby={rangeId}
+                  onPointerDown={() => { dragGroup.current = Symbol(); }}
+                  onPointerUp={(event) => {
+                    // A restored invalid value can already be clamped to the recovery bound by the browser.
+                    if (recoveringBound) {
+                      clearDraft(key);
+                      applyNumericValue(key, event.currentTarget.valueAsNumber, dragGroup.current);
+                    }
+                    dragGroup.current = undefined;
+                  }}
+                  onPointerCancel={() => { dragGroup.current = undefined; }}
+                  onBlur={() => { dragGroup.current = undefined; }}
+                  onKeyDown={() => { dragGroup.current = undefined; }}
+                  onKeyUp={(event) => {
+                    if (recoveringBound && (event.key === "Home" || event.key === "End")) {
+                      clearDraft(key);
+                      applyNumericValue(key, event.currentTarget.valueAsNumber);
+                    }
+                  }}
                   onChange={(event) => {
                     clearDraft(key);
-                    onChange({ ...settings, [key]: event.currentTarget.valueAsNumber });
+                    onChange({ ...settings, [key]: event.currentTarget.valueAsNumber }, dragGroup.current);
                   }}
                 />
                 <input
                   id={inputId}
+                  name={key}
                   type="number"
                   inputMode="numeric"
-                  min={min}
-                  max={max}
+                  min={range?.min ?? min}
+                  max={range?.max ?? max}
                   step={1}
                   value={draft ?? settings[key]}
                   aria-invalid={error ? true : undefined}
@@ -92,28 +151,18 @@ export default function ChartLayoutControls({
                   }}
                 />
               </div>
-              <small id={rangeId}>Allowed range {min} to {max}</small>
+              <small id={rangeId}>
+                {range ? `Allowed range ${range.min} to ${range.max}` : "Adjust another layout setting first."}
+              </small>
               {error && (
-                <p id={feedbackId} className="import-error" role="alert">
-                  {error.message} The preview still uses the {isSuggestion ? "temporary layout" : "last valid applied settings"}.
+                <p id={feedbackId} className="import-error" role={announceErrors ? "alert" : undefined}>
+                  {error.message} {staged ? "Correct the value before applying the reset." : `The preview still uses the ${isSuggestion ? "temporary layout" : "last valid applied settings"}.`}
                 </p>
               )}
               {awaitingApply && <p id={feedbackId} role="status">Press Enter to apply this value.</p>}
             </div>
           );
         })}
-      </div>
-      <div className="chart-layout-actions">
-        {isSuggestion && (
-          <button type="button" onClick={() => {
-            setDrafts({});
-            onApplySuggestion();
-          }}>Apply suggested layout</button>
-        )}
-        <button type="button" onClick={() => {
-          setDrafts({});
-          onReset();
-        }}>Reset layout</button>
       </div>
     </>
   );

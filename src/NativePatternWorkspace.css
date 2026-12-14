@@ -53,7 +53,8 @@
   padding: 0.45rem 0.7rem;
 }
 
-.native-editor .native-tools button:disabled {
+.native-editor .native-tools button:disabled,
+.native-section-navigation button[aria-disabled="true"] {
   opacity: 0.5;
   cursor: default;
 }
@@ -318,14 +319,13 @@
 }
 
 .native-artwork {
-  max-width: 72rem;
+  max-width: 84rem;
   margin-inline: auto;
 }
 
 .native-artwork h3 {
-  border-top: 1px solid #d5ded7;
-  padding-top: 1rem;
-  margin-bottom: 0.5rem;
+  margin: 0;
+  font-size: 1rem;
 }
 
 .native-artwork .swatch-sample {
@@ -334,29 +334,138 @@
   vertical-align: middle;
 }
 
-.native-visual {
-  overflow-x: auto;
+.native-artwork-tabs {
+  margin-block: 1rem 0.75rem;
+  padding-block: 0.65rem;
+  border-block: 1px solid #d5ded7;
 }
 
-.native-visual svg {
-  display: block;
+.native-editor .native-artwork-tabs button[aria-selected="true"] {
+  background: #176551;
+  color: #fff;
+}
+
+.native-artwork-panel {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+
+.native-settings {
+  min-width: 0;
+  padding: 0.85rem;
+  border: 1px solid #d5ded7;
+  border-radius: 0.5rem;
+  background: #fbfdfa;
+}
+
+.native-settings-fields,
+.native-settings-actions {
+  display: grid;
+  justify-items: start;
+  gap: 0.65rem;
+}
+
+.native-settings-fields > details {
   width: 100%;
-  min-width: 996px;
-  height: auto;
 }
 
-.native-dimensions .section-size input {
-  width: 8rem;
+.native-settings .native-setting-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+}
+
+.native-settings .section-size input {
+  display: block;
+  width: min(100%, 8rem);
+}
+
+.native-dimensions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
 }
 
 .native-settings .customization-group > :not(summary) {
   margin: 0.75rem;
 }
 
-.native-editor .native-settings .customization-group button {
-  margin: 0 0.75rem 0.75rem;
+.native-settings .customization-group h4 {
+  margin: 0 0 0.5rem;
+}
+
+.native-settings-actions {
+  padding-top: 0.65rem;
+  border-top: 1px solid #d5ded7;
 }
 
 .native-settings input[type="checkbox"] {
   accent-color: #176551;
+}
+
+.native-artwork-preview {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.native-artwork-preview .chart-preview {
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+.native-visual {
+  overflow-x: auto;
+}
+
+.native-visual:focus-visible {
+  outline-offset: -2px;
+}
+
+.native-visual svg {
+  display: block;
+  width: 100%;
+  min-width: 760px;
+  height: auto;
+}
+
+@media (min-width: 67rem) {
+  .native-artwork-charts {
+    grid-template-columns: minmax(15.5rem, 18rem) minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 67rem) and (min-height: 34rem) {
+  .native-artwork-charts .native-settings {
+    position: sticky;
+    top: 0.75rem;
+    /* Leave room for the workspace and editor padding at the end of the chart list. */
+    max-height: calc(100dvh - 4.5rem);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .native-section-navigation {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding-block: 0.4rem;
+    background: #fff;
+  }
+
+  .native-artwork-charts .native-settings-fields {
+    align-content: start;
+    overflow-y: auto;
+    padding: 0.25rem;
+    margin: -0.25rem;
+  }
+}
+
+.native-artwork-preview .chart-preview h4 {
+  margin: 0.5rem 0;
+}
+
+.native-artwork-preview .chart-preview + .chart-preview {
+  border-top: 1px solid #d5ded7;
+  padding-top: 0.5rem;
 }

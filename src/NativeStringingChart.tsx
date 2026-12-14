@@ -1,7 +1,8 @@
+import { memo } from "react";
 import type { NativeStringingChartData } from "./lib/native-stringing-charts";
 import { StringingChartSvg } from "./StringingChart";
 
-export function NativeStringingChart({ chart }: { chart: NativeStringingChartData }) {
+export const NativeStringingChart = memo(function NativeStringingChart({ chart }: { chart: NativeStringingChartData }) {
   const prefix = chart.status === "partial" ? "Partial " : "";
   return (
     <StringingChartSvg
@@ -15,4 +16,4 @@ export function NativeStringingChart({ chart }: { chart: NativeStringingChartDat
       })}
     />
   );
-}
+});

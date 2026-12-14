@@ -5,6 +5,7 @@ import type { SavedNativePattern } from "./native-pattern-library";
 type HistoryEntry = {
   pattern: NativePattern;
   previous?: HistoryEntry;
+  group?: { id: symbol; saveRequest: number; priorRedo?: HistoryEntry };
 };
 
 export type NativeEditingSession = Readonly<{
@@ -67,19 +68,40 @@ export function isNativeSessionDirty({ pattern, saved }: NativeEditingSession) {
   return !saved || !sameDesign(pattern, saved.pattern);
 }
 
-export function commitNativeEdit(session: NativeEditingSession, edit: (pattern: NativePattern) => NativePattern): NativeEditingSession {
+export function commitNativeEdit(session: NativeEditingSession, edit: (pattern: NativePattern) => NativePattern, group?: symbol): NativeEditingSession {
   const edited = withName(edit(session.pattern), session.pattern.name);
   if (edited === session.pattern) return session;
-  const pattern = edited.artworkSettings === session.pattern.artworkSettings
-    ? edited
-    : { ...edited, artworkSettings: readNativeArtworkSettings(edited.artworkSettings) };
+  let pattern = edited;
+  const previousSettings = session.pattern.artworkSettings;
+  const nextSettings = edited.artworkSettings;
+  if (nextSettings !== previousSettings) {
+    const validated = readNativeArtworkSettings(nextSettings);
+    pattern = { ...edited, artworkSettings: {
+      ...validated,
+      visualPreview: nextSettings.visualPreview === previousSettings.visualPreview ? previousSettings.visualPreview : validated.visualPreview,
+      chartLayout: nextSettings.chartLayout === previousSettings.chartLayout ? previousSettings.chartLayout : validated.chartLayout,
+      sectionSettings: nextSettings.sectionSettings === previousSettings.sectionSettings ? previousSettings.sectionSettings : validated.sectionSettings,
+    } };
+  }
   const sameBeads = sameBeadAssignments(session.pattern, pattern);
   if (sameBeads && sameDesignSettings(session.pattern, pattern)) return session;
-  // Committed Patterns share immutable geometry and unchanged assignment maps.
+  const currentUndo = session.undo;
+  const activeGroup = currentUndo?.group;
+  const continuing = group !== undefined && activeGroup?.id === group && activeGroup.saveRequest === session.lastSaveRequest
+    ? currentUndo : undefined;
+  const fields = committedPatternFields(session, pattern, sameBeads);
+  if (continuing && sameDesign(pattern, continuing.pattern)) {
+    return { ...session, ...fields, undo: continuing.previous, redo: continuing.group?.priorRedo };
+  }
+  // Once another edit starts, the preceding drag can no longer return to its start.
+  const previous = currentUndo && activeGroup ? { pattern: currentUndo.pattern, previous: currentUndo.previous } : currentUndo;
   return {
     ...session,
-    ...committedPatternFields(session, pattern, sameBeads),
-    undo: { pattern: session.pattern, previous: session.undo },
+    ...fields,
+    undo: continuing ?? {
+      pattern: session.pattern, previous,
+      group: group === undefined ? undefined : { id: group, saveRequest: session.lastSaveRequest, priorRedo: session.redo },
+    },
     redo: undefined,
   };
 }

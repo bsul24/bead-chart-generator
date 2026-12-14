@@ -110,6 +110,15 @@ export function getPermittedLayoutRange(
   return { min, max };
 }
 
+export function getRecoveryLayoutRange(settings: ChartLayoutSettings, key: keyof ChartLayoutSettings, constraints: PatternLabelConstraints) {
+  const field = chartLayoutFields.find(field => field.key === key);
+  if (!field) return;
+  for (let value = field.min; value <= field.max; value++) {
+    const candidate = { ...settings, [key]: value };
+    if (!getChartLayoutError(candidate, constraints)) return getPermittedLayoutRange(candidate, key, constraints);
+  }
+}
+
 export function layoutStringingChart(
   section: StringingSection,
   settings: ChartLayoutSettings = defaultChartLayoutSettings,

@@ -53,7 +53,7 @@ export type NativeArtwork = Readonly<{
   status: "partial" | "complete";
 }>;
 
-export function deriveNativeArtwork(pattern: NativePattern): NativeArtwork {
+export function deriveNativeArtwork(pattern: Omit<NativePattern, "artworkSettings">): NativeArtwork {
   const { geometry, showFirstRowMarker } = pattern;
   const { firstRowMarkerId } = geometry;
   const linked = getLinkedColorPositions(geometry);

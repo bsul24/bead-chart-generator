@@ -143,8 +143,8 @@ export default function NativePatternWorkspace() {
     transitionEditor((current) => updateNativeEditorSession(current, update));
   }, [transitionEditor]);
 
-  const commitEdit = useCallback((edit: (pattern: NativePattern) => NativePattern) => {
-    updateSession((current) => commitNativeEdit(current, edit));
+  const commitEdit = useCallback((edit: (pattern: NativePattern) => NativePattern, group?: symbol) => {
+    updateSession((current) => commitNativeEdit(current, edit, group));
   }, [updateSession]);
 
   function startSession(pattern: NativePattern, saved?: SavedNativePattern) {
@@ -445,13 +445,14 @@ function NativePatternEditor({ editor, revisionCurrent, transition, commitEdit, 
   editor: NativeEditorState;
   revisionCurrent: boolean;
   transition: (update: NativeEditorTransition) => void;
-  commitEdit: (edit: (pattern: NativePattern) => NativePattern) => void;
+  commitEdit: (edit: (pattern: NativePattern) => NativePattern, group?: symbol) => void;
   undo?: () => void;
   redo?: () => void;
   actions: ReactNode;
 }) {
   const { session: { pattern }, motif: { positions: selectedPositions, background, duplicating } } = editor;
   const [artworkOpen, setArtworkOpen] = useState(false);
+  const [artworkHistory, setArtworkHistory] = useState(0);
   const restoreLetter = getNativeMotifRestoreLetter(editor);
   const [selectedLetter, setSelectedLetter] = useState("");
   const [swatchInput, setSwatchInput] = useState("");
@@ -466,7 +467,9 @@ function NativePatternEditor({ editor, revisionCurrent, transition, commitEdit, 
   const motifDrag = useRef<MotifDrag | null>(null);
   const suppressMotifClick = useRef(false);
   const motifPreview = useRef<HTMLCanvasElement>(null);
-  const { geometry } = pattern;
+  const { geometry, paint, swatches, indicatorBeadLetter, showFirstRowMarker } = pattern;
+  const beadAppearance = useMemo(() => ({ geometry, paint, swatches, indicatorBeadLetter, showFirstRowMarker }),
+    [geometry, paint, swatches, indicatorBeadLetter, showFirstRowMarker]);
   const linkedColorPositions = getLinkedColorPositions(geometry);
   const linkedColor = useMemo(() => getLinkedColor(pattern), [pattern]);
   const displayedLinkedColor = strokePreview?.linked ? strokePreview.letter : linkedColor.mixed ? "mixed" : linkedColor.letter;
@@ -479,12 +482,12 @@ function NativePatternEditor({ editor, revisionCurrent, transition, commitEdit, 
     const slots = new Map<PositionId, ReactNode>();
     for (const { rowNumber, slots: rowSlots } of geometry.designRows) {
       for (const slot of rowSlots) {
-        const letter = getPositionBeadLetter(pattern, slot);
-        slots.set(slot.id, renderNativeSlot(pattern, slot, rowNumber, letter, false));
+        const letter = getPositionBeadLetter(beadAppearance, slot);
+        slots.set(slot.id, renderNativeSlot(beadAppearance, slot, rowNumber, letter, false));
       }
     }
     return slots;
-  }, [geometry, pattern]);
+  }, [geometry, beadAppearance]);
   // The projection only changes where these elements render. Reuse their appearance
   // across offsets, replacing the elements affected by focus, selection, or a paint preview.
   const { slotElements, unassignedCount } = useMemo(() => {
@@ -492,20 +495,20 @@ function NativePatternEditor({ editor, revisionCurrent, transition, commitEdit, 
     let unassignedCount = 0;
     for (const { rowNumber, slots } of geometry.designRows) {
       for (const slot of slots) {
-        const committedLetter = getPositionBeadLetter(pattern, slot);
+        const committedLetter = getPositionBeadLetter(beadAppearance, slot);
         const painted = strokePreview && (strokePreview.visited.has(slot.id) ||
           (strokePreview.linked && linkedColorPositions.has(slot.id)));
         const letter = painted ? strokePreview.letter : committedLetter;
         const focused = slot.id === focusedId;
         const selected = selectedPositions.has(slot.id);
         slotElements.set(slot.id, focused || selected || letter !== committedLetter
-          ? renderNativeSlot(pattern, slot, rowNumber, letter, focused, selected)
+          ? renderNativeSlot(beadAppearance, slot, rowNumber, letter, focused, selected)
           : committedSlots.get(slot.id));
         if (slot.role !== "skipped-stitch" && !letter) unassignedCount++;
       }
     }
     return { slotElements, unassignedCount };
-  }, [committedSlots, focusedId, geometry, linkedColorPositions, pattern, selectedPositions, strokePreview]);
+  }, [committedSlots, focusedId, geometry, linkedColorPositions, beadAppearance, selectedPositions, strokePreview]);
   const canvas = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const letters = Object.keys(pattern.swatches);
@@ -808,17 +811,19 @@ function NativePatternEditor({ editor, revisionCurrent, transition, commitEdit, 
             <button type="button" className="secondary-button" disabled={!undo} onClick={() => {
               cancelGesture();
               setPlacementMessage("");
+              setArtworkHistory(version => version + 1);
               undo?.();
             }}>Undo</button>
             <button type="button" className="secondary-button" disabled={!redo} onClick={() => {
               cancelGesture();
               setPlacementMessage("");
+              setArtworkHistory(version => version + 1);
               redo?.();
             }}>Redo</button>
           </div>
         </div>
       </div>
-      {artworkOpen && <NativeArtworkView session={editor.session} commitEdit={commitEdit} revisionCurrent={revisionCurrent}
+      {artworkOpen && <NativeArtworkView session={editor.session} historyVersion={artworkHistory} commitEdit={commitEdit} revisionCurrent={revisionCurrent}
         locate={(id) => {
           flushSync(() => {
             setTool("paint");
@@ -1048,7 +1053,8 @@ const NativeDisplayBand = memo(function NativeDisplayBand({
 );
 
 function renderNativeSlot(
-  pattern: NativePattern, slot: DesignSlot, designRow: number, letter: string | undefined, focused: boolean, selected = false,
+  pattern: Pick<NativePattern, "geometry" | "swatches" | "showFirstRowMarker">,
+  slot: DesignSlot, designRow: number, letter: string | undefined, focused: boolean, selected = false,
 ) {
   const { id, role, slotNumber } = slot;
   const location = `Design Row ${designRow}, Slot ${slotNumber}`;

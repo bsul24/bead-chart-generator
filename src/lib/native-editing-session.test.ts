@@ -191,3 +191,21 @@ test("settings-only edits participate in history and a captured save without cha
   expect(isNativeSessionDirty(saved)).toBe(true);
   expect(isNativeSessionDirty(undoNativeEdit(saved))).toBe(false);
 });
+
+test("a live slider edit that returns to its starting value preserves Undo and Redo", () => {
+  const opened = createNativeEditingSession(1, mixed);
+  const changeWidth = (groupWidth: number) => (pattern: NativePattern): NativePattern => ({
+    ...pattern, artworkSettings: {
+      ...pattern.artworkSettings, chartLayout: { ...pattern.artworkSettings.chartLayout, groupWidth },
+    },
+  });
+  const beforeDrag = undoNativeEdit(commitNativeEdit(opened, changeWidth(60)));
+  const drag = Symbol();
+  const moved = commitNativeEdit(beforeDrag, changeWidth(65), drag);
+  const movedAgain = commitNativeEdit(moved, changeWidth(75), drag);
+  expect(undoNativeEdit(movedAgain).pattern.artworkSettings.chartLayout.groupWidth).toBe(49);
+  const restored = commitNativeEdit(movedAgain, changeWidth(49), drag);
+  expect(restored.undo).toBe(beforeDrag.undo);
+  expect(restored.redo).toBe(beforeDrag.redo);
+  expect(redoNativeEdit(restored).pattern.artworkSettings.chartLayout.groupWidth).toBe(60);
+});
