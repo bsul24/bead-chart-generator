@@ -1577,11 +1577,11 @@ test("creates and paints a native Pattern while retaining the import workspace a
   await page.getByRole("button", { name: /Crochet Row 1, Bead Group 1, \(3\)A/ }).waitFor();
 });
 
-async function openNativePainting(t, viewport = { width: 1920, height: 1080 }) {
+async function openNativePainting(t, viewport = { width: 1920, height: 1080 }, name) {
   const page = await browser.newPage({ viewport });
   t.after(() => page.close());
   page.setDefaultTimeout(4000);
-  await createNativePainting(page, url);
+  await createNativePainting(page, url, name);
   return page;
 }
 
@@ -3791,4 +3791,382 @@ test("native Artwork keeps a newly valid styling draft pending until confirmed o
   await ready.waitFor();
   assert.equal(await continuation.inputValue(), "5");
   assert.equal(await rowGap.inputValue(), "25");
+});
+
+const nativeSvgButton = (page, artwork) => page.locator(".native-artwork").getByRole("button", {
+  name: `Download SVG for ${artwork}`, exact: true,
+});
+
+async function readNativeSvg(page, artwork, filename) {
+  const [file] = await Promise.all([page.waitForEvent("download"), nativeSvgButton(page, artwork).click()]);
+  assert.equal(file.suggestedFilename(), filename);
+  assert.equal(await file.failure(), null);
+  const svg = await readFile(await file.path(), "utf8");
+  assert.ok(Buffer.byteLength(svg) < 3_000_000);
+  return svg;
+}
+
+function artworkAlpha(page, svg, samples) {
+  return page.evaluate(async ({ svg, samples }) => {
+    const drawing = new DOMParser().parseFromString(svg, "image/svg+xml").documentElement;
+    const [, , width, height] = drawing.getAttribute("viewBox").split(" ").map(Number);
+    drawing.setAttribute("width", String(width));
+    drawing.setAttribute("height", String(height));
+    const image = new Image();
+    image.src = "data:image/svg+xml," + encodeURIComponent(new XMLSerializer().serializeToString(drawing));
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    return samples.map(([x, y]) => context.getImageData(x, y, 1, 1).data[3]);
+  }, { svg, samples });
+}
+
+test("native individual SVG files match the saved Visual Preview and both Stringing Chart viewing modes", async (t) => {
+  const page = await openNativePainting(t, undefined, "Étoile / Canvas?");
+  const click = (name) => nativeButton(page, name).click();
+  const view = page.locator(".native-artwork");
+  const ready = view.getByText(/Ready to export/);
+  await click("Artwork");
+  assert.ok(await nativeSvgButton(page, "Visual Preview").isDisabled());
+  await click("Designer");
+  await click("Fill all");
+  await page.getByRole("combobox", { name: "Paint Swatch" }).selectOption("A");
+  await nativeSlot(page, "2:10").click();
+  await click("Artwork");
+  assert.ok(await nativeSvgButton(page, "Visual Preview").isDisabled());
+  await click("Save Pattern");
+  await ready.waitFor();
+
+  const visual = await readNativeSvg(page, "Visual Preview", "etoile-canvas-visual-preview.svg");
+  assert.match(visual, /version="1.1" width="200" height="124.49799" viewBox="0 0 996 620"/);
+  assert.doesNotMatch(visual, /<text|<image|<foreignObject/);
+  assert.match(visual, /<defs><path id="glyph-/);
+  assert.equal((visual.match(/<rect /g) ?? []).length, 3564);
+  assert.match(visual, /data-position-id="38:96"[^>]*translate\(968\.6666\d+ 517\.9\)/);
+  assert.match(visual, /88.9\) scale/);
+  assert.match(visual, /537.1\) scale/);
+  const matchesVisualPreview = (svg) => view.locator(".native-visual svg").evaluate((preview, svg) => {
+    const parse = (value) => new DOMParser().parseFromString(value, "image/svg+xml").documentElement;
+    return parse(svg).isEqualNode(parse(preview.outerHTML));
+  }, svg);
+  assert.ok(await matchesVisualPreview(visual));
+  assert.deepEqual(await artworkAlpha(page, visual, [[0, 0], [355, 507], [969, 518]]), [0, 0, 255]);
+
+  await artworkTab(page, "Stringing Charts").click();
+  const sectionOneFile = "etoile-canvas-section-1.svg";
+  const firstChart = await readNativeSvg(page, "Stringing Section 1", sectionOneFile);
+  assert.match(firstChart, /<rect [^>]*stroke="#192d2a"/);
+  const finalSection = "Stringing Section 5";
+  const filename = "etoile-canvas-section-5.svg";
+  const chart = await readNativeSvg(page, finalSection, filename);
+  const section = view.locator("svg[data-section-number='5']");
+  const viewBox = await section.getAttribute("viewBox");
+  const height = Number(viewBox.split(" ").at(-1));
+  assert.match(chart, /version="1.1"/);
+  assert.ok(chart.includes(`viewBox="${viewBox}"`));
+  assert.ok(chart.includes(`width="200" height="${200 * height / 776}"`));
+  assert.doesNotMatch(chart, /<text|<image|<foreignObject|href=|font-family/);
+  assert.match(chart, /<g transform="translate\([^"]+\) scale\(/);
+  assert.deepEqual(await artworkAlpha(page, chart, [[0, 0], [80, 36]]), [0, 255]);
+  assert.equal(await section.getByText("(72)B", { exact: true }).count(), 1);
+  const [difference] = await comparePngs(page, await screenshotArtwork(page, 5, chart), await screenshotArtwork(page, 5));
+  assert.ok(difference < 0.025, String(difference));
+  await artworkMode(page).selectOption("single");
+  await artworkSection(page).selectOption("5");
+  assert.equal(await readNativeSvg(page, finalSection, filename), chart);
+
+  await view.getByLabel("Row 38 format").selectOption("broken-out");
+  assert.ok(await nativeSvgButton(page, finalSection).isDisabled());
+  await click("Apply settings");
+  assert.ok(await nativeSvgButton(page, finalSection).isDisabled());
+  await click("Save Pattern");
+  await ready.waitFor();
+  const brokenOut = await readNativeSvg(page, finalSection, filename);
+  assert.notEqual(brokenOut, chart);
+  assert.deepEqual(await section.locator("text").evaluateAll(nodes =>
+    nodes.slice(2, 7).map(node => node.textContent)), ["(31)B", "(4)IB", "(32)B", "(4)IB", "(1)B"]);
+  const [brokenOutDifference] = await comparePngs(page,
+    await screenshotArtwork(page, 5, brokenOut), await screenshotArtwork(page, 5));
+  assert.ok(brokenOutDifference < 0.025, String(brokenOutDifference));
+
+  await click("Designer");
+  await click("Select motif");
+  await page.getByRole("checkbox", { name: "Bead Letter B" }).check();
+  await nativeSlot(page, "2:10").click();
+  await beginMotifDrag(page, "2:10", "2:14");
+  await page.mouse.up();
+  await click("Artwork");
+  assert.ok(await nativeSvgButton(page, "Visual Preview").isDisabled());
+  await click("Save Pattern");
+  await ready.waitFor();
+  const moved = await readNativeSvg(page, "Visual Preview", "etoile-canvas-visual-preview.svg");
+  assert.ok(moved !== visual);
+  assert.ok(await matchesVisualPreview(moved));
+  await artworkTab(page, "Stringing Charts").click();
+  const movedChart = await readNativeSvg(page, "Stringing Section 1", sectionOneFile);
+  assert.notEqual(movedChart, firstChart);
+  const [movedDifference] = await comparePngs(page,
+    await screenshotArtwork(page, 1, movedChart), await screenshotArtwork(page, 1));
+  assert.ok(movedDifference < 0.025, String(movedDifference));
+});
+
+async function holdNextNativeSvg(page) {
+  await page.evaluate(() => {
+    const schedule = window.setTimeout;
+    window.setTimeout = function (callback, delay, ...args) {
+      if (delay !== 0) return schedule(callback, delay, ...args);
+      window.setTimeout = schedule;
+      window.releaseNativeSvg = () => {
+        delete window.releaseNativeSvg;
+        schedule(callback, 0, ...args);
+      };
+      return 0;
+    };
+  });
+}
+
+async function failNextNativeDelivery(page, filename) {
+  await page.evaluate((filename) => {
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (this.download !== filename) return click.call(this);
+      HTMLAnchorElement.prototype.click = click;
+      throw new Error("Browser could not start this download");
+    };
+  }, filename);
+}
+
+const releaseNativeSvg = (page) => page.evaluate(() => window.releaseNativeSvg());
+
+for (const failingArtwork of ["Visual Preview", "Stringing Section 1"]) {
+  test(`native SVG delivery keeps click-time files and ignores a late ${failingArtwork} failure after save`, async (t) => {
+    const page = await openNativePainting(t);
+    const click = (name) => nativeButton(page, name).click();
+    const view = page.locator(".native-artwork");
+    const ready = view.getByText(/Ready to export/);
+    const section = "Stringing Section 1";
+    const visual = "Visual Preview";
+    const files = {
+      [visual]: "canvas-test-visual-preview.svg",
+      [section]: "canvas-test-section-1.svg",
+    };
+    const tab = (target) => artworkTab(page, target === visual ? visual : "Stringing Charts").click();
+    const succeedingArtwork = failingArtwork === visual ? section : visual;
+    const first = section;
+    const second = visual;
+    const retry = (target) => view.getByRole("button", { name: `Retry SVG for ${target}` });
+    await click("Fill all");
+    await click("Save Pattern");
+    await click("Artwork");
+    await ready.waitFor();
+    await tab(succeedingArtwork);
+    const original = await readNativeSvg(page, succeedingArtwork, files[succeedingArtwork]);
+
+    await tab(first);
+    await holdNextNativeSvg(page);
+    // Two clicks in one turn can reach the request boundary before disabled state renders.
+    await nativeSvgButton(page, first).evaluate(button => {
+      button.click();
+      button.click();
+    });
+    await page.waitForFunction(() => window.releaseNativeSvg);
+    assert.ok(await nativeSvgButton(page, first).isDisabled());
+
+    await tab(second);
+    await nativeSvgButton(page, second).click();
+    await view.getByText("Queued…", { exact: true }).waitFor();
+    await failNextNativeDelivery(page, files[failingArtwork]);
+    await tab(visual);
+    await view.getByLabel("Show column rulers").uncheck();
+    assert.ok(await nativeSvgButton(page, visual).isDisabled());
+    await tab(section);
+    await artworkMode(page).selectOption("single");
+    await artworkSection(page).selectOption("2");
+    await view.getByLabel("Show First-Row Marker").uncheck();
+    await click("Apply settings");
+    await click("Save Pattern");
+    await ready.waitFor();
+    await artworkSection(page).selectOption("1");
+    await tab(failingArtwork);
+    await nativeSvgButton(page, failingArtwork).click();
+    await view.getByText("Queued…", { exact: true }).waitFor();
+
+    const downloads = [];
+    page.on("download", file => downloads.push(file));
+    const newFile = page.waitForEvent("download", { predicate: file => file.suggestedFilename() === files[failingArtwork] });
+    await releaseNativeSvg(page);
+    const updated = await newFile;
+    assert.deepEqual(downloads.map(file => file.suggestedFilename()), [files[succeedingArtwork], files[failingArtwork]]);
+    assert.equal(await readFile(await downloads[0].path(), "utf8"), original);
+    const updatedSvg = await readFile(await updated.path(), "utf8");
+    assert.equal(await retry(failingArtwork).count(), 0);
+    assert.equal(updatedSvg, await readNativeSvg(page, failingArtwork, files[failingArtwork]));
+    if (failingArtwork === visual) {
+      assert.ok(!updatedSvg.includes("88.9) scale"));
+    } else {
+      // The marker has a dark stroke on its bead rectangle, unlike the reading arrow.
+      assert.ok(!/<rect [^>]*stroke="#192d2a"/.test(updatedSvg));
+    }
+  });
+}
+
+test("native SVG retry uses the same saved capture and a superseding save clears its failure", async (t) => {
+  const page = await openNativePainting(t);
+  const click = (name) => nativeButton(page, name).click();
+  const view = page.locator(".native-artwork");
+  const visual = "Visual Preview";
+  const filename = "canvas-test-visual-preview.svg";
+  const retry = view.getByRole("button", { name: "Retry SVG for Visual Preview" });
+  const failure = view.getByRole("alert").filter({ hasText: "Could not download the SVG for Visual Preview" });
+
+  await click("Fill all");
+  await click("Save Pattern");
+  await click("Artwork");
+  await view.getByText(/Ready to export/).waitFor();
+  const saved = await readNativeSvg(page, visual, filename);
+  await page.evaluate(() => {
+    const BrowserBlob = window.Blob;
+    window.Blob = class extends BrowserBlob {
+      constructor(parts, options) {
+        if (options?.type.startsWith("image/svg+xml")) {
+          window.Blob = BrowserBlob;
+          // Pad the UTF-8 SVG to the rejection boundary without changing its artwork.
+          const remaining = 3_000_000 - new TextEncoder().encode(parts[0]).length - 7;
+          super([...parts, "<!--" + "é".repeat(Math.floor(remaining / 2)) + " ".repeat(remaining % 2) + "-->"], options);
+        } else {
+          super(parts, options);
+        }
+      }
+    };
+  });
+  await nativeSvgButton(page, visual).click();
+  await failure.waitFor();
+  assert.match(await failure.textContent(), /too large to upload to Canva/);
+  await view.getByLabel("Show column rulers").uncheck();
+  assert.ok(await retry.isDisabled());
+  await click("Discard input");
+  const [file] = await Promise.all([page.waitForEvent("download"), retry.click()]);
+  assert.equal(file.suggestedFilename(), filename);
+  assert.equal(await readFile(await file.path(), "utf8"), saved);
+  assert.equal(await failure.count(), 0);
+
+  await failNextNativeDelivery(page, filename);
+  await nativeSvgButton(page, visual).click();
+  await failure.waitFor();
+  await view.getByLabel("Show column rulers").uncheck();
+  await click("Apply settings");
+  await click("Save Pattern");
+  await view.getByText(/Ready to export/).waitFor();
+  assert.equal(await retry.count(), 0);
+  assert.equal(await failure.count(), 0);
+  const updated = await readNativeSvg(page, visual, filename);
+  assert.ok(!updated.includes("88.9) scale"));
+});
+
+test("native Stringing Chart retry recovers from capture and serialization failures on the same revision", async (t) => {
+  const page = await openNativePainting(t);
+  const click = (name) => nativeButton(page, name).click();
+  const view = page.locator(".native-artwork");
+  const section = "Stringing Section 1";
+  const filename = "canvas-test-section-1.svg";
+  const retry = view.getByRole("button", { name: `Retry SVG for ${section}` });
+  const attempts = [];
+  page.on("download", file => attempts.push(file.suggestedFilename()));
+  await click("Fill all");
+  await click("Save Pattern");
+  await click("Artwork");
+  await artworkTab(page, "Stringing Charts").click();
+  await view.getByText(/Ready to export/).waitFor();
+  const expected = await readNativeSvg(page, section, filename);
+
+  await view.locator("svg[data-section-number='1']").evaluate(svg => {
+    svg.cloneNode = () => {
+      delete svg.cloneNode;
+      throw new Error("Could not copy the chart");
+    };
+  });
+  await nativeSvgButton(page, section).click();
+  await view.getByRole("alert").filter({ hasText: "could not capture the saved preview" }).waitFor();
+  await page.evaluate(() => {
+    const serialize = XMLSerializer.prototype.serializeToString;
+    XMLSerializer.prototype.serializeToString = function () {
+      XMLSerializer.prototype.serializeToString = serialize;
+      throw new Error("Could not serialize the chart");
+    };
+  });
+  await retry.click();
+  await view.getByRole("alert").filter({ hasText: "could not generate the SVG" }).waitFor();
+  assert.deepEqual(attempts, [filename]);
+  const [file] = await Promise.all([page.waitForEvent("download"), retry.click()]);
+  assert.equal(file.suggestedFilename(), filename);
+  assert.equal(await readFile(await file.path(), "utf8"), expected);
+  assert.equal(await retry.count(), 0);
+});
+
+test("native SVG cancellation and Artwork disposal retire only their own requests", async (t) => {
+  const page = await openNativePainting(t);
+  const click = (name) => nativeButton(page, name).click();
+  const view = page.locator(".native-artwork");
+  const visual = "Visual Preview";
+  const section = "Stringing Section 1";
+  const ready = view.getByText(/Ready to export/);
+  const cancel = (target) => view.getByRole("button", { name: `Cancel SVG download for ${target}` });
+
+  await click("Fill all");
+  await click("Save Pattern");
+  await click("Create another Pattern");
+  await page.getByLabel("Pattern name").fill("Another design");
+  await click("Create Pattern");
+  await page.getByRole("textbox", { name: "Swatch hex color" }).fill("#b25");
+  await click("Add Swatch");
+  await click("Fill all");
+  await click("Save Pattern");
+  await openSavedNative(page, "Canvas test");
+
+  await click("Artwork");
+  await ready.waitFor();
+  await holdNextNativeSvg(page);
+  await nativeSvgButton(page, visual).click();
+  await page.waitForFunction(() => window.releaseNativeSvg);
+  await artworkTab(page, "Stringing Charts").click();
+  await nativeSvgButton(page, section).click();
+  await view.getByText("Queued…", { exact: true }).waitFor();
+  await cancel(section).click();
+  await nativeSvgButton(page, section).click();
+  await artworkTab(page, visual).click();
+
+  const downloads = [];
+  page.on("download", file => downloads.push(file.suggestedFilename()));
+  await Promise.all([page.waitForEvent("download"), cancel(visual).click()]);
+  await releaseNativeSvg(page);
+  assert.deepEqual(downloads, ["canvas-test-section-1.svg"]);
+
+  await holdNextNativeSvg(page);
+  await nativeSvgButton(page, visual).click();
+  await page.waitForFunction(() => window.releaseNativeSvg);
+  await artworkTab(page, "Stringing Charts").click();
+  await nativeSvgButton(page, section).click();
+  await click("Designer");
+  await click("Artwork");
+  await ready.waitFor();
+  assert.ok(await nativeSvgButton(page, visual).isEnabled());
+  await releaseNativeSvg(page);
+
+  await artworkTab(page, "Stringing Charts").click();
+  await holdNextNativeSvg(page);
+  await nativeSvgButton(page, section).click();
+  await page.waitForFunction(() => window.releaseNativeSvg);
+  await artworkTab(page, visual).click();
+  await nativeSvgButton(page, visual).click();
+  await view.getByText("Queued…", { exact: true }).waitFor();
+  await openSavedNative(page, "Another design");
+  await click("Artwork");
+  await ready.waitFor();
+  await readNativeSvg(page, visual, "another-design-visual-preview.svg");
+  await releaseNativeSvg(page);
+  assert.deepEqual(downloads, ["canvas-test-section-1.svg", "another-design-visual-preview.svg"]);
+  assert.equal(await view.getByRole("alert").count(), 0);
 });
