@@ -6,9 +6,10 @@ import { isNativeSessionDirty, type NativeEditingSession } from "./lib/native-ed
 import { deriveNativeStringingCharts, layoutNativeStringingCharts, prepareNativeStringingCharts, type NativeStringingChartData } from "./lib/native-stringing-charts";
 import { renderNativeVisualPreviewSvg } from "./lib/native-visual-preview";
 import { NativeStringingChart } from "./NativeStringingChart";
-import { NativeSvgDownload } from "./NativeSvgDownload";
-import { useNativeSvgDownloads } from "./lib/use-native-svg-downloads";
+import { NativeArtworkDownload } from "./NativeArtworkDownload";
+import { useNativeArtworkDownloads } from "./lib/use-native-artwork-downloads";
 import { captureChartSvgDownload } from "./lib/chart-downloads";
+import { captureNativeChartArchive } from "./lib/native-chart-archive";
 import { createSvgBlob, getPatternFileSlug } from "./lib/file-download";
 import NativeArtworkControls, { type ArtworkInput, type ArtworkSettingsError, type ArtworkTab, type DimensionDrafts, type DimensionField } from "./NativeArtworkControls";
 import { createDefaultNativeArtworkSettings, invalidVisualPreviewDimension, sameNativeArtworkSettings } from "./lib/native-artwork-settings";
@@ -53,12 +54,12 @@ function chartSettingsError(charts: Extract<ReturnType<typeof deriveNativeString
 
 const tabs: readonly ArtworkTab[] = ["Visual Preview", "Stringing Charts"];
 
-type SvgDownloads = ReturnType<typeof useNativeSvgDownloads>;
+type ArtworkDownloads = ReturnType<typeof useNativeArtworkDownloads>;
 
 function ChartPreview({ section, allSections, downloads }: {
   section: NativeStringingChartData;
   allSections: boolean;
-  downloads: SvgDownloads;
+  downloads: ArtworkDownloads;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const label = `Stringing Section ${section.number}` as const;
@@ -66,7 +67,7 @@ function ChartPreview({ section, allSections, downloads }: {
     <article className="chart-preview">
       <header className="chart-preview-heading">
         {allSections && <h4>{label}</h4>}
-        <NativeSvgDownload downloads={downloads} artwork={label} capture={patternName =>
+        <NativeArtworkDownload downloads={downloads} artwork={label} capture={patternName =>
           svg.current ? captureChartSvgDownload(svg.current, patternName, section.number) : undefined} />
       </header>
       <div className="chart-scroll" role="region" aria-label={`${label} preview`} tabIndex={0}>
@@ -82,7 +83,7 @@ function ChartPreviews({ charts, index, select, allSections, setAllSections, dow
   select: (index: number) => void;
   allSections: boolean;
   setAllSections: (all: boolean) => void;
-  downloads: SvgDownloads;
+  downloads: ArtworkDownloads;
 }) {
   const chart = charts[index];
   const navigation = useRef<HTMLDivElement>(null);
@@ -289,8 +290,8 @@ export default function NativeArtworkView({ session, historyVersion, revisionCur
     return { message: "Ready to export", revision: capture.revision };
   }
   const status = exportStatus();
-  // Readiness guarantees the mounted previews use the saved Pattern and applied settings.
-  const downloads = useNativeSvgDownloads(saved, status.revision !== undefined);
+  // Readiness guarantees the preview data comes from the saved Pattern and applied settings.
+  const downloads = useNativeArtworkDownloads(saved, status.revision !== undefined);
   const appliedVisualError: ArtworkSettingsError | undefined = preview.error
     ? { tab: "Visual Preview", field: "showColumnRulers", message: preview.error } : undefined;
   const appliedChartError = charts.ok ? undefined : chartSettingsError(charts);
@@ -341,15 +342,20 @@ export default function NativeArtworkView({ session, historyVersion, revisionCur
         <strong>Total {totals.reduce((sum, [, count]) => sum + count, 0).toLocaleString("en-US")}</strong>
       </div>
       <div className="native-tools native-artwork-tabs">
-        <div className="native-tool-row" role="tablist" aria-label="Artwork previews">
-          {tabs.map((id, index) => (
-            <button key={id} type="button" role="tab" className="secondary-button" id={`native-artwork-tab-${index}`}
-              ref={button => { tabButtons.current[id] = button; }}
-              aria-selected={tab === id} aria-controls={`native-artwork-panel-${index}`}
-              tabIndex={tab === id ? 0 : -1} onKeyDown={navigateTabs} onClick={() => setTab(id)}>
-              {id}
-            </button>
-          ))}
+        <div className="native-tool-row">
+          <div className="native-tool-row" role="tablist" aria-label="Artwork previews">
+            {tabs.map((id, index) => (
+              <button key={id} type="button" role="tab" className="secondary-button" id={`native-artwork-tab-${index}`}
+                ref={button => { tabButtons.current[id] = button; }}
+                aria-selected={tab === id} aria-controls={`native-artwork-panel-${index}`}
+                tabIndex={tab === id ? 0 : -1} onKeyDown={navigateTabs} onClick={() => setTab(id)}>
+                {id}
+              </button>
+            ))}
+          </div>
+          {tab === "Stringing Charts" &&
+            <NativeArtworkDownload downloads={downloads} artwork="Stringing Chart ZIP" capture={patternName =>
+              charts.ok && charts.charts.length ? captureNativeChartArchive(charts.charts, patternName) : undefined} />}
         </div>
       </div>
       {tabs.map((id, index) => (
@@ -380,7 +386,7 @@ export default function NativeArtworkView({ session, historyVersion, revisionCur
               {id === "Visual Preview"
                 ? preview.svg
                   ? <>
-                    <NativeSvgDownload downloads={downloads} artwork="Visual Preview" capture={patternName => {
+                    <NativeArtworkDownload downloads={downloads} artwork="Visual Preview" capture={patternName => {
                       const svg = preview.svg;
                       return {
                         filename: `${getPatternFileSlug(patternName)}-visual-preview.svg`,

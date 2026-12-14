@@ -411,3 +411,31 @@ All manual acceptance tests passed. Human review approved individual Visual Prev
 ```sh
 node --test --test-name-pattern='native (individual SVG|SVG|Stringing Chart retry)' tests/outline-editor.browser.mjs
 ```
+
+## Issue #75 implementation checkpoint
+
+Base SHA `aba3f81d82bc727b676c026d9d562334c0a9c183`. Started with a clean `feat/75-native-chart-zip` checkout after #74. [Native chart ZIP](https://github.com/bsul24/bead-chart-generator/issues/75) · [Approved saved ownership](prototypes/native-artwork-45.md#native-artwork-workflow-and-saved-ownership) · [Individual SVG decisions](#issue-74-implementation-checkpoint) · [MVP export workflow](first-version.md#implementation-verification)
+
+| Event | Ownership and visible result |
+| --- | --- |
+| Request and queue | Use the native export readiness gate. Capture the saved record, Pattern name and complete laid-out section list. Queue one archive per saved revision through the same queue as individual native and Import files. Duplicate clicks keep the original request. |
+| Generate and deliver | Render each captured section with the chart renderer and serializer used for individual SVGs. Report section progress to the owning request. Hand off the completed archive once, with one individually named SVG per section. |
+| Navigate, edit, or save | Chart navigation and Import workspace navigation preserve the native owner. Pending settings, unsaved changes and stale revisions block new requests and retries. Saving a new revision clears old feedback. Older captures can still finish with their original contents. |
+| Fail or retry | Only the owning request shows an error. A section failure identifies its section and leaves no partial download. Retry uses the capture while its saved revision is ready. A newer revision starts a fresh request. |
+| Cancel or dispose | Retire only that request. Returning to Designer or replacing the Pattern disposes its Artwork requests. Canceled work releases the queue and ignores late progress, success or failure. An already delivered browser download remains available. |
+
+The verification boundary is actual browser downloads and visible request feedback. Compare every ZIP entry against the corresponding individual file while only one section is mounted, then exercise overlapping work and delayed browser operations. Run the existing Import workflow regressions, including click-time delivery, correction, draft recovery, re-import and layout preferences.
+
+### Review handoff
+
+The working tree contains the uncommitted native Artwork download control and request lifecycle, the detached chart rendering path, the shared ZIP builder, and Chromium regressions. Native requests and the Import wrapper each use one delivery queue slot per file. The native ZIP yields between sections and can retire while a browser byte read remains pending.
+
+Standards and spec review covered the uncommitted diff, including the new source files. Review traced native Visual Preview SVG, individual Stringing Chart SVG, and ZIP through saves and Pattern replacement, and checked Import's individual SVG and ZIP callers. The regression now counts archive entries before duplicate names could be collapsed, and verifies both workspaces' files while their requests share the queue. The control and hook each select format-specific behavior from the existing artwork key. Follow-up spec review found no open findings.
+
+The initial full Chromium run caught a chart scroll regression after **Next**. The ZIP action now sits beside the Artwork tabs, above the chart navigation. In a same-machine development run at 1280 × 720 with an 18-row grouping, **Next** selected Section 2 and put the chart at y = 108.17 px before and after the change. The Playwright click through the verified section and bounding box took about 76 ms in each run. The existing case also verified settings reachability and stacked previews at 390 × 844.
+
+`npm run verify` passed all 213 unit tests and 78 Chromium regressions, including Import correction, draft recovery, re-import, layout preferences and both download actions. Lint, type checking, the production build, the generated glyph check and `git diff --check` passed. The four ZIP regressions and the chart navigation layout case also passed in Chromium against the production build. Both review follow-ups found no open issues. The next checkpoint is human review of the uncommitted diff.
+
+### Human acceptance for #75
+
+All manual acceptance tests passed. Human review approved complete ZIP delivery, equivalent archive contents in both chart viewing modes, individual SVG equivalence, saved-revision readiness, Canva compatibility and continued Import download behavior. No outstanding findings for #75.

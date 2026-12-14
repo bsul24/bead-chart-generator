@@ -1,18 +1,22 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { enqueueDownload } from "./chart-downloads";
-import { downloadBlob, SvgExportError } from "./file-download";
+import { ChartArchiveError, enqueueDownload } from "./chart-downloads";
+import { downloadBlob, SvgExportError, yieldForDownloadFeedback } from "./file-download";
 import type { SavedNativePattern } from "./native-pattern-library";
 
-export type SvgSnapshot = { filename: string; createBlob: () => Blob };
-export type DownloadableArtwork = "Visual Preview" | `Stringing Section ${number}`;
+export type ArtworkDownloadSnapshot = {
+  filename: string;
+  createBlob: (signal: AbortSignal, onProgress: (current: number, total: number) => void) => Blob | Promise<Blob>;
+};
+export type DownloadableArtwork = "Visual Preview" | `Stringing Section ${number}` | "Stringing Chart ZIP";
 type Request = {
   artwork: DownloadableArtwork;
   saved: SavedNativePattern;
-  snapshot?: SvgSnapshot;
+  snapshot?: ArtworkDownloadSnapshot;
   controller: AbortController;
 };
 type Feedback =
-  | { phase: "queued" | "preparing"; request: Request }
+  | { phase: "queued"; request: Request }
+  | { phase: "preparing"; request: Request; progress: string }
   | { phase: "failed"; request: Request; error: string }
   | { phase: "delivered" };
 
@@ -21,20 +25,7 @@ function abortRequest(request: Request) {
   request.snapshot = undefined;
 }
 
-function yieldForDownloadFeedback(signal: AbortSignal) {
-  // Let the browser display progress and process cancellation before serialization.
-  return new Promise<void>(resolve => {
-    const timeout = window.setTimeout(complete, 0);
-    signal.addEventListener("abort", complete, { once: true });
-    function complete() {
-      window.clearTimeout(timeout);
-      signal.removeEventListener("abort", complete);
-      resolve();
-    }
-  });
-}
-
-export function useNativeSvgDownloads(saved: SavedNativePattern | undefined, ready: boolean) {
+export function useNativeArtworkDownloads(saved: SavedNativePattern | undefined, ready: boolean) {
   const active = useRef<Set<Request> | null>(null);
   const [feedback, setFeedback] = useState<{ saved: typeof saved; byArtwork: Partial<Record<DownloadableArtwork, Feedback>> }>(
     () => ({ saved, byArtwork: {} }),
@@ -59,7 +50,7 @@ export function useNativeSvgDownloads(saved: SavedNativePattern | undefined, rea
     });
   }
 
-  function start(artwork: DownloadableArtwork, capture: (patternName: string) => SvgSnapshot | undefined, retry?: Request) {
+  function start(artwork: DownloadableArtwork, capture: (patternName: string) => ArtworkDownloadSnapshot | undefined, retry?: Request) {
     const requests = active.current;
     if (!requests || !ready || !saved || (retry && retry.saved !== saved)) return;
     if ([...requests].some(request => request.artwork === artwork && request.saved === saved)) return;
@@ -70,25 +61,33 @@ export function useNativeSvgDownloads(saved: SavedNativePattern | undefined, rea
         ...current, byArtwork: { ...current.byArtwork, [artwork]: next },
       }));
     }
+    const archive = artwork === "Stringing Chart ZIP";
     try {
       request.snapshot = retry?.snapshot ?? capture(saved.pattern.name);
       if (!request.snapshot) throw new Error("Preview is unavailable.");
-    } catch {
-      publish({ request, phase: "failed", error: "The browser could not capture the saved preview." });
+    } catch (cause) {
+      publish({ request, phase: "failed", error: cause instanceof ChartArchiveError ? cause.message
+        : archive ? "The browser could not capture the saved Stringing Charts."
+          : "The browser could not capture the saved preview." });
       return;
     }
     requests.add(request);
     publish({ request, phase: "queued" });
 
     const { signal } = request.controller;
-    let failureMessage = "The browser could not generate the SVG.";
+    let failureMessage = archive ? "The browser could not build the ZIP archive." : "The browser could not generate the SVG.";
+    function showProgress(progress: string) {
+      if (!signal.aborted) update(request, { request, phase: "preparing", progress });
+    }
     void enqueueDownload(async () => {
       if (signal.aborted) return;
-      update(request, { request, phase: "preparing" });
+      showProgress(archive ? "Preparing ZIP…" : "Preparing SVG…");
       await yieldForDownloadFeedback(signal);
       const snapshot = request.snapshot;
       if (signal.aborted || !snapshot) return;
-      const blob = snapshot.createBlob();
+      const blob = await snapshot.createBlob(signal, (current, total) => {
+        showProgress(`Generating SVG ${current} of ${total}…`);
+      });
       if (signal.aborted) return;
       failureMessage = "The browser could not start the download.";
       downloadBlob(blob, snapshot.filename);
@@ -96,7 +95,7 @@ export function useNativeSvgDownloads(saved: SavedNativePattern | undefined, rea
     }).catch(cause => {
       if (!signal.aborted) update(request, {
         request, phase: "failed",
-        error: cause instanceof SvgExportError ? cause.message : failureMessage,
+        error: cause instanceof SvgExportError || cause instanceof ChartArchiveError ? cause.message : failureMessage,
       });
     }).finally(() => {
       requests.delete(request);

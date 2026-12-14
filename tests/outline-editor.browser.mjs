@@ -497,9 +497,15 @@ test("a missing glyph identifies the Stringing Section, saves no SVG, and allows
 
 const batchButton = (page) => page.getByRole("button", { name: "Download All SVGs", exact: true });
 
-async function readZip(download) {
+async function readZip(download, entryNames) {
   assert.equal(await download.failure(), null);
-  return unzipSync(await readFile(await download.path()));
+  const archive = await readFile(await download.path());
+  return unzipSync(archive, {
+    filter: ({ name }) => {
+      entryNames?.push(name);
+      return true;
+    },
+  });
 }
 
 test("Download All SVGs archives each eligible Stringing Section with the same SVG as its individual download", async (t) => {
@@ -4168,5 +4174,263 @@ test("native SVG cancellation and Artwork disposal retire only their own request
   await readNativeSvg(page, visual, "another-design-visual-preview.svg");
   await releaseNativeSvg(page);
   assert.deepEqual(downloads, ["canvas-test-section-1.svg", "another-design-visual-preview.svg"]);
+  assert.equal(await view.getByRole("alert").count(), 0);
+});
+
+const nativeZipButton = (page) => page.locator(".native-artwork").getByRole("button", {
+  name: "Download All SVGs", exact: true,
+});
+
+test("native Stringing Chart ZIP includes every saved Stringing Section with the same bytes as the individual SVGs", async (t) => {
+  const page = await openNativePainting(t, undefined, "Étoile / Canvas?");
+  const click = (name) => nativeButton(page, name).click();
+  const view = page.locator(".native-artwork");
+  const zip = nativeZipButton(page);
+
+  await click("Artwork");
+  await artworkTab(page, "Stringing Charts").click();
+  assert.ok(await zip.isDisabled());
+  await click("Designer");
+  await click("Fill all");
+  await page.getByRole("combobox", { name: "Paint Swatch" }).selectOption("A");
+  await nativeSlot(page, "2:10").click();
+  await click("Save Pattern");
+  await click("Artwork");
+  await artworkTab(page, "Stringing Charts").click();
+  await artworkMode(page).selectOption("single");
+  await artworkSection(page).selectOption("5");
+  await view.locator("svg[data-section-number='5']").waitFor();
+  assert.equal(await view.locator("svg[data-section-number]").count(), 1);
+
+  for (const format of ["combined", "broken-out"]) {
+    if (format === "broken-out") {
+      await view.getByLabel("Row 38 format").selectOption(format);
+      assert.ok(await zip.isDisabled());
+      await click("Apply settings");
+      assert.ok(await zip.isDisabled());
+      await click("Save Pattern");
+    }
+    await view.getByText(/Ready to export/).waitFor();
+
+    const [archive] = await Promise.all([page.waitForEvent("download"), zip.click()]);
+    assert.equal(archive.suggestedFilename(), "etoile-canvas-stringing-charts.zip");
+    assert.equal(await artworkSection(page).inputValue(), "5");
+    assert.equal(await view.locator("svg[data-section-number]").count(), 1);
+    const entryNames = [];
+    const entries = await readZip(archive, entryNames);
+    const names = Array.from({ length: 5 }, (_, index) => `etoile-canvas-section-${index + 1}.svg`);
+    assert.deepEqual(entryNames, names);
+    for (const [index, filename] of names.entries()) {
+      const number = index + 1;
+      await artworkSection(page).selectOption(String(number));
+      const svg = await readNativeSvg(page, `Stringing Section ${number}`, filename);
+      assert.deepEqual(Buffer.from(entries[filename]), Buffer.from(svg));
+    }
+  }
+});
+
+async function holdZipReads(page, count = 1) {
+  await page.evaluate(count => {
+    const read = Blob.prototype.arrayBuffer;
+    window.zipReads = [];
+    Blob.prototype.arrayBuffer = function () {
+      if (!this.type.startsWith("image/svg+xml")) return read.call(this);
+      return new Promise((resolve, reject) => {
+        window.zipReads.push({
+          finish: () => resolve(read.call(this)),
+          fail: () => reject(new Error("Delayed SVG byte read failed")),
+        });
+        if (window.zipReads.length === count) Blob.prototype.arrayBuffer = read;
+      });
+    };
+  }, count);
+}
+
+function settleZipRead(page, index, action) {
+  return page.evaluate(({ index, action }) => window.zipReads[index][action](), { index, action });
+}
+
+test("a native ZIP queued behind an individual SVG keeps its saved Stringing Sections through an edit and save", async (t) => {
+  const page = await openPattern(t);
+  await setSwatches(page, { A: "#abcdef" });
+  const imported = await downloadChart(page, 1);
+  await createNativePainting(page, url);
+  const click = (name) => nativeButton(page, name).click();
+  const view = page.locator(".native-artwork");
+  const ready = view.getByText(/Ready to export/);
+  const zip = nativeZipButton(page);
+  const section = "Stringing Section 1";
+  const filename = "canvas-test-section-1.svg";
+
+  await click("Fill all");
+  await click("Save Pattern");
+  await click("Artwork");
+  await artworkTab(page, "Stringing Charts").click();
+  await ready.waitFor();
+  const original = await readNativeSvg(page, section, filename);
+  await holdNextNativeSvg(page);
+  await nativeSvgButton(page, section).click();
+  await page.waitForFunction(() => window.releaseNativeSvg);
+  await zip.evaluate(button => { button.click(); button.click(); });
+  await view.getByText("Queued…", { exact: true }).waitFor();
+
+  await view.getByLabel("Show First-Row Marker").uncheck();
+  await view.getByLabel("Crochet Rows per Stringing Section").fill("15");
+  assert.ok(await zip.isDisabled());
+  await click("Apply settings");
+  await click("Save Pattern");
+  await ready.waitFor();
+  await zip.click();
+  await view.getByText("Queued…", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Import workspace", exact: true }).click();
+  await batchButton(page).click();
+  await page.getByText("Preparing chart artwork…", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Native Pattern editor", exact: true }).click();
+  await view.getByText("Queued…", { exact: true }).waitFor();
+
+  const downloads = [];
+  page.on("download", file => downloads.push(file));
+  const latest = page.waitForEvent("download", {
+    predicate: file => file.suggestedFilename() === "synthetic-outline-editor-stringing-charts.zip",
+  });
+  await releaseNativeSvg(page);
+  await latest;
+  await view.getByText("ZIP download started.", { exact: true }).waitFor();
+  assert.deepEqual(downloads.map(file => file.suggestedFilename()), [
+    filename, "canvas-test-stringing-charts.zip", "canvas-test-stringing-charts.zip",
+    "synthetic-outline-editor-stringing-charts.zip",
+  ]);
+  const [individual, oldArchive, newArchive, importArchive] = downloads;
+  assert.equal(await readFile(await individual.path(), "utf8"), original);
+  const oldEntries = await readZip(oldArchive);
+  const newEntries = await readZip(newArchive);
+  assert.equal(Object.keys(oldEntries).length, 5);
+  assert.equal(Object.keys(newEntries).length, 2);
+  assert.deepEqual(Buffer.from(oldEntries[filename]), Buffer.from(original));
+  const updated = await readNativeSvg(page, section, filename);
+  assert.notEqual(updated, original);
+  assert.deepEqual(Buffer.from(newEntries[filename]), Buffer.from(updated));
+  const importEntries = await readZip(importArchive);
+  assert.deepEqual(Object.keys(importEntries), [imported.suggestedFilename()]);
+  assert.deepEqual(Buffer.from(importEntries[imported.suggestedFilename()]), await readFile(await imported.path()));
+});
+
+test("late native ZIP failure after a save preserves the newer request and its retry", async (t) => {
+  const page = await openNativePainting(t);
+  const click = (name) => nativeButton(page, name).click();
+  const view = page.locator(".native-artwork");
+  const ready = view.getByText(/Ready to export/);
+  const retry = view.getByRole("button", { name: "Retry ZIP", exact: true });
+  const zip = nativeZipButton(page);
+  const section = "Stringing Section 1";
+  const filename = "canvas-test-section-1.svg";
+  const progress = (number) => view.getByText(`Generating SVG ${number} of 5…`, { exact: true });
+
+  await click("Fill all");
+  await click("Save Pattern");
+  await click("Artwork");
+  await artworkTab(page, "Stringing Charts").click();
+  await ready.waitFor();
+  const original = await readNativeSvg(page, section, filename);
+
+  await holdZipReads(page, 3);
+  await zip.click();
+  await page.waitForFunction(() => window.zipReads.length === 1);
+  await progress(1).waitFor();
+  await nativeSvgButton(page, section).click();
+  await view.getByText("Queued…", { exact: true }).waitFor();
+  await view.getByLabel("Show First-Row Marker").uncheck();
+  await click("Apply settings");
+  await click("Save Pattern");
+  await ready.waitFor();
+  await zip.click();
+
+  const [individual] = await Promise.all([page.waitForEvent("download"), settleZipRead(page, 0, "fail")]);
+  assert.equal(individual.suggestedFilename(), filename);
+  assert.equal(await readFile(await individual.path(), "utf8"), original);
+  await page.waitForFunction(() => window.zipReads.length === 2);
+  await progress(1).waitFor();
+  assert.equal(await retry.count(), 0);
+
+  await settleZipRead(page, 1, "finish");
+  await page.waitForFunction(() => window.zipReads.length === 3);
+  await progress(2).waitFor();
+  const downloads = [];
+  page.on("download", file => downloads.push(file.suggestedFilename()));
+  await settleZipRead(page, 2, "fail");
+  const error = view.getByRole("alert").filter({ hasText: "Could not export Stringing Section 2" });
+  await error.waitFor();
+  assert.deepEqual(downloads, []);
+  await view.getByLabel("Show First-Row Marker").check();
+  assert.ok(await retry.isDisabled());
+  await click("Discard input");
+  const [archive] = await Promise.all([page.waitForEvent("download"), retry.click()]);
+  assert.equal(await error.count(), 0);
+  assert.deepEqual(downloads, ["canvas-test-stringing-charts.zip"]);
+  const entries = await readZip(archive);
+  const updated = await readNativeSvg(page, section, filename);
+  assert.notEqual(updated, original);
+  assert.deepEqual(Buffer.from(entries[filename]), Buffer.from(updated));
+});
+
+test("native ZIP cancellation and Pattern replacement release the queue for other downloads", async (t) => {
+  const page = await openNativePainting(t);
+  const click = (name) => nativeButton(page, name).click();
+  const view = page.locator(".native-artwork");
+  const ready = view.getByText(/Ready to export/);
+  const zip = nativeZipButton(page);
+  const cancel = view.getByRole("button", { name: "Cancel ZIP download", exact: true });
+  const section = "Stringing Section 1";
+
+  await click("Fill all");
+  await click("Save Pattern");
+  await click("Create another Pattern");
+  await page.getByLabel("Pattern name").fill("Another design");
+  await click("Create Pattern");
+  await page.getByRole("textbox", { name: "Swatch hex color" }).fill("#b25");
+  await click("Add Swatch");
+  await click("Fill all");
+  await click("Save Pattern");
+  await openSavedNative(page, "Canvas test");
+  await click("Artwork");
+  await artworkTab(page, "Stringing Charts").click();
+  await ready.waitFor();
+  const downloads = [];
+  page.on("download", file => downloads.push(file.suggestedFilename()));
+
+  await holdNextNativeSvg(page);
+  await nativeSvgButton(page, section).click();
+  await page.waitForFunction(() => window.releaseNativeSvg);
+  await zip.click();
+  await view.getByText("Queued…", { exact: true }).waitFor();
+  await cancel.click();
+  assert.ok(await zip.isEnabled());
+
+  await holdZipReads(page, 2);
+  await zip.click();
+  await releaseNativeSvg(page);
+  await page.waitForFunction(() => window.zipReads.length === 1);
+  await nativeSvgButton(page, section).click();
+  await view.getByText("Queued…", { exact: true }).waitFor();
+  await Promise.all([page.waitForEvent("download"), cancel.click()]);
+  await zip.click();
+  await page.waitForFunction(() => window.zipReads.length === 2);
+  await settleZipRead(page, 0, "fail");
+  assert.ok(await cancel.isEnabled());
+  assert.equal(await view.getByRole("alert").count(), 0);
+
+  await nativeSvgButton(page, section).click();
+  await view.getByText("Queued…", { exact: true }).waitFor();
+  await openSavedNative(page, "Another design");
+  await click("Artwork");
+  await artworkTab(page, "Stringing Charts").click();
+  await ready.waitFor();
+  const [archive] = await Promise.all([page.waitForEvent("download"), zip.click()]);
+  assert.equal(archive.suggestedFilename(), "another-design-stringing-charts.zip");
+  assert.equal(Object.keys(await readZip(archive)).length, 5);
+  await settleZipRead(page, 1, "finish");
+  assert.deepEqual(downloads, [
+    "canvas-test-section-1.svg", "canvas-test-section-1.svg", "another-design-stringing-charts.zip",
+  ]);
   assert.equal(await view.getByRole("alert").count(), 0);
 });

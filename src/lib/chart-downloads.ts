@@ -1,5 +1,5 @@
 import { serializeChartSvg } from "./chart-svg";
-import { downloadBlob, getPatternFileSlug, SvgExportError } from "./file-download";
+import { downloadBlob, getPatternFileSlug, SvgExportError, yieldForDownloadFeedback } from "./file-download";
 
 const maxZipEntries = 0xffff;
 const maxZipBytes = 0xffffffff;
@@ -44,15 +44,45 @@ export async function downloadChartSvgArchive(
   patternName: string,
   onProgress: (current: number, total: number) => void,
 ) {
+  const snapshot = captureChartSvgArchive(charts, patternName, ({ svg }) => {
+    // Capture before queueing, while the applied preview still matches the click.
+    const artwork = svg.cloneNode(true) as SVGSVGElement;
+    return () => artwork;
+  });
+  return enqueueDownload(async () => {
+    downloadBlob(await snapshot.createBlob(undefined, onProgress), snapshot.filename);
+  });
+}
+
+function waitForArchiveStep<T>(work: T | Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return Promise.resolve(work);
+  // Release the delivery queue even if an underlying byte read or import is still pending.
+  let abort: () => void;
+  return new Promise<T>((resolve, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+    Promise.resolve(work).then(resolve, reject);
+  }).finally(() => signal.removeEventListener("abort", abort));
+}
+
+export function captureChartSvgArchive<Chart extends { number: number }>(
+  charts: readonly Chart[],
+  patternName: string,
+  captureArtwork: (chart: Chart) => (signal?: AbortSignal) => SVGSVGElement | Promise<SVGSVGElement>,
+) {
   if (charts.length > maxZipEntries) {
     throw new ChartArchiveError("Too many Stringing Sections for one ZIP. Increase Crochet Rows per Stringing Section, then try again.");
   }
 
-  // Clone every chart before the first await, while the applied preview still matches the click.
-  const snapshot = charts.map(({ svg, number }) => ({ artwork: svg.cloneNode(true) as SVGSVGElement, number }));
+  const snapshot = charts.map(chart => ({ render: captureArtwork(chart), number: chart.number }));
   const patternSlug = getPatternFileSlug(patternName);
-  return enqueueDownload(async () => {
-    const { Zip, ZipDeflate } = await import("fflate");
+
+  // The caller owns the queue slot and browser handoff.
+  async function createBlob(signal: AbortSignal | undefined, onProgress: (current: number, total: number) => void) {
+    signal?.throwIfAborted();
+    const { Zip, ZipDeflate } = await waitForArchiveStep(import("fflate"), signal);
+    signal?.throwIfAborted();
     const chunks: BlobPart[] = [];
     let archiveBytes = 0;
     const zip = new Zip((error, data) => {
@@ -65,17 +95,21 @@ export async function downloadChartSvgArchive(
     });
 
     try {
-      for (const [index, { artwork, number }] of snapshot.entries()) {
+      for (const [index, { render, number }] of snapshot.entries()) {
         onProgress(index + 1, snapshot.length);
-        // Let the browser update progress and handle input between sections.
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+        await yieldForDownloadFeedback(signal);
+        signal?.throwIfAborted();
         try {
+          const artwork = await waitForArchiveStep(render(signal), signal);
+          signal?.throwIfAborted();
           const svg = generateSectionSvg(artwork);
-          const bytes = new Uint8Array(await svg.arrayBuffer());
+          const bytes = new Uint8Array(await waitForArchiveStep(svg.arrayBuffer(), signal));
+          signal?.throwIfAborted();
           const entry = new ZipDeflate(getSectionFilename(patternSlug, number));
           zip.add(entry);
           entry.push(bytes, true);
         } catch (cause) {
+          signal?.throwIfAborted();
           const detail = cause instanceof SvgExportError || cause instanceof ChartArchiveError
             ? cause.message
             : "Could not add the SVG to the ZIP. Try downloading all SVGs again.";
@@ -83,9 +117,11 @@ export async function downloadChartSvgArchive(
         }
       }
       zip.end();
-      downloadBlob(new Blob(chunks, { type: "application/zip" }), `${patternSlug}-stringing-charts.zip`);
+      return new Blob(chunks, { type: "application/zip" });
     } finally {
       zip.terminate();
     }
-  });
+  }
+
+  return { filename: `${patternSlug}-stringing-charts.zip`, createBlob };
 }
