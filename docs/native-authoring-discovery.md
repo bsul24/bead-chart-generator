@@ -2,7 +2,7 @@
 
 The pilot succeeds when Karli creates a representative Pattern, saves and reopens it, repositions a motif, and uses its regenerated Stringing Charts and Visual Preview in a real Canva Worksheet. She can choose the motif when she starts. Production import, re-import, and chart export remain available during development.
 
-Pilot scope discovery, verification of the 38-row creation geometry, and the exploratory Canva trials are complete. Designer acceptance of regenerated production artwork follows the end-to-end pilot. After the original trials, Karli confirmed in #51 that the pilot includes a terminal bead omitted by the reference instructions. The corrected pilot has 3,564 physical beads. [Verified pilot Pattern geometry](pilot-pattern-geometry.md) · [Canva artwork experiment](prototypes/canva-artwork.md)
+Pilot scope discovery, verification of the 38-row creation geometry, and the exploratory Canva trials are complete. Karli [accepted the regenerated artwork for digital guides](#digital-guide-acceptance). After the original trials, Karli confirmed in #51 that the pilot includes a terminal bead omitted by the reference instructions. The corrected pilot has 3,564 physical beads. [Verified pilot Pattern geometry](pilot-pattern-geometry.md) · [Canva artwork experiment](prototypes/canva-artwork.md)
 
 The questionnaire answers, Designer Guide and interface screenshots, and controlled experiment exports are kept locally in `docs/examples/native-authoring-research/`. The [first-version requirements](first-version.md) describe the production workflow.
 
@@ -13,7 +13,7 @@ The questionnaire answers, Designer Guide and interface screenshots, and control
 - Beginning with Design Row 1, every third row contains one extra bead for spiral compensation. Test A, 31 stitches around by 12 rows with no bottom, has 32 beads on rows 1, 4, 7, and 10 and 31 on the other rows, totaling 376 beads.
 - Test B, 95 stitches around by 12 rows with a bottom depth of four, has 1,084 beads in Stringing Order. Test C holds height and depth fixed and increases the width to 96, giving 1,096 beads. Both Shopping Lists report 60 more blue beads and one more red bead than the instructions. The calculation behind the difference remains open.
 - Unassigned Bead Positions are editable and omitted from Bead-n-String instructions. Skipped Stitches are locked. Indicator Beads start unassigned and can be recolored independently of the decrease structure.
-- Seam Offsets changed the editor view while preserving the exported instructions in the tested cases. The asymmetric fixture also shows vertical displacement where the editor view wraps. Existing Pattern dimensions can be changed. How edits are preserved through a resize needs evidence if required in the pilot.
+- Seam Offsets changed the editor view while preserving the exported instructions in the tested cases. The asymmetric fixture also shows vertical displacement where the editor view wraps. Existing Pattern dimensions can be changed. Preserving edits during resize is a post-pilot discovery question.
 
 ## Karli's preferences and working needs
 
@@ -57,8 +57,12 @@ Ordinary saves keep undo and redo and advance the saved baseline to the committe
 
 ## Subscription replacement roadmap
 
-- Scope an interactive Stringer as separate near-term work. It should let Karli mark individual Bead Groups complete, resume saved progress after reopening, and distinguish completed groups with a cue that leaves bead color visible. Both imported and native Patterns can supply ordered Bead Groups. The Stringer spec should address progress when instructions change so a completion cue cannot be carried over to a different group by accident.
-- Keep estimated finished dimensions as a lower-priority design aid. The Cat Moon editable transfer trial can proceed independently. Both inform subscription replacement alongside the native authoring pilot and the interactive Stringer.
+Two independent discovery issues follow the pilot. Neither blocks acceptance.
+
+- [#90](https://github.com/bsul24/bead-chart-generator/issues/90) explores configurable Pattern dimensions, generalized taper geometry and resizing existing Patterns, including what happens to existing motifs.
+- [#91](https://github.com/bsul24/bead-chart-generator/issues/91) explores an interactive Stringer. Karli wants to mark Bead Groups and Crochet Rows complete, save progress automatically per Pattern, reliably resume after reopening, and distinguish completed groups with a cue that leaves bead color visible. Both imported and native Patterns can supply ordered Bead Groups. The Stringer spec should address progress when instructions change so a completion cue cannot be carried over to a different group by accident.
+
+Keep estimated finished dimensions as a lower-priority design aid. The Cat Moon editable transfer trial can proceed independently. Both inform subscription replacement alongside the native authoring pilot and the interactive Stringer.
 
 ## Working hypotheses and open decisions
 
@@ -126,7 +130,7 @@ The spec and standards reviews covered ordinary Save, Save as a copy, backup res
 
 ## Issue #45 restart checkpoint
 
-Base SHA `2e884232f61f54fbb8c375332380d239d20b7e92` on main. Uncommitted discovery changes cover the glossary, discovery and geometry records, Canva notes, prototype generator and new [#45 discovery notes](prototypes/native-artwork-45.md). Production implementation has not started.
+At discovery base `2e884232f61f54fbb8c375332380d239d20b7e92`, changes covered the glossary, discovery and geometry records, Canva notes, prototype generator and new [#45 discovery notes](prototypes/native-artwork-45.md). See the [current acceptance checkpoint](#digital-guide-acceptance).
 
 Karli approved [round-four C](prototypes/native-artwork-45.md#round-four--rotated-rectangles), superseding [softened B and C](prototypes/native-artwork-45.md#round-three--softened-comparison-superseded) and horizontal elongation. [Combined Row 38](prototypes/native-artwork-45.md#row-38-presentation) is the default with Broken out available. [Both planning decisions are settled](prototypes/native-artwork-45.md#approved-settings-and-grouping). Fresh Patterns start with approved defaults. The taper follows normal configurable grouping and final partial merge.
 
@@ -139,15 +143,13 @@ Karli approved [round-four C](prototypes/native-artwork-45.md#round-four--rotate
 | [#73](https://github.com/bsul24/bead-chart-generator/issues/73) Artwork view | #70, #71, #72 |
 | [#74](https://github.com/bsul24/bead-chart-generator/issues/74) Individual SVG delivery | #73 |
 | [#75](https://github.com/bsul24/bead-chart-generator/issues/75) Chart ZIP and Import regression | #74 |
-| [#76](https://github.com/bsul24/bead-chart-generator/issues/76) Production Canva and print acceptance | #75 |
+| [#76](https://github.com/bsul24/bead-chart-generator/issues/76) Production Canva and digital PDF acceptance | #75 |
 
 The discovery review covered all five modified files and the untracked prototype notes. The projected face clearance now accounts for the outline, and overridden dimensions no longer display the default gap. Both the individual SVG and ZIP plans keep cancellation, retry and late results scoped to the owning request. No production lifecycle code changed.
 
 `npm run verify` passed 184 unit tests, 58 Chromium tests, lint, the production build and the generated glyph check. Two generation passes across #41 and all four #45 rounds reproduced all 30 files byte-for-byte. All references and outputs under `docs/examples/` remain ignored and untracked.
 
 The [early Canva smoke test](prototypes/native-artwork-45.md#early-canva-smoke-test) passed for round-four C. Both US Letter landscape PDFs preserved the artwork, rulers, upright lettering and taper gaps visually. PDF Standard export (5) retained outlined lettering and 7,339 vector drawing operations with no raster images. PDF Print export (6) embedded a 3,084 × 1,919 raster at 300 PPI with its transparency mask. Canva compatibility and vector export feasibility are confirmed. Additional export options remain unconfirmed.
-
-#69 and #70 can proceed independently. Under #76, record actual production placement and export settings, inspect both regenerated artworks and verify physical print readability with Karli. Full production acceptance remains outstanding.
 
 ## Issue #69 implementation checkpoint
 
@@ -206,7 +208,7 @@ Independent review found a clipping case in wider legacy Patterns with trailing 
 
 `npm run verify` passed 201 unit tests, 59 Chromium tests, lint, the production build and the generated glyph check. After the review changes, all 202 unit tests, lint, build, the standalone Chromium A–Z regression and `git diff --check` passed. All eight locally generated SVGs retained identical checksums. A separate outline check bounded the smallest A–Z edge clearance above 0.056 units at 8 × 10. Numbering cleared the frame and faces. Firefox also resolved all 3,680 labels. Optional WebKit verification was unavailable due to missing system libraries.
 
-**Human acceptance passed for #71.** Manual checks confirmed the match to approved round-four C, lettering under magnification, taper and Terminal Bead placement, transparent Skipped Stitches, A–Z coverage, partial Patterns, independent dimension overrides and ruler toggling. The production SVG imported successfully into Canva and visually preserved the artwork and lettering. Full production PDF export and physical print acceptance remain with [#76](https://github.com/bsul24/bead-chart-generator/issues/76).
+**Human acceptance passed for #71.** Manual checks confirmed the match to approved round-four C, lettering under magnification, taper and Terminal Bead placement, transparent Skipped Stitches, A–Z coverage, partial Patterns, independent dimension overrides and ruler toggling. The production SVG imported successfully into Canva and visually preserved the artwork and lettering. See [#76 production PDF results](#digital-guide-acceptance).
 
 The uncommitted tree has five modified files (this record, native artwork settings, Swatches, the existing Stringing Chart contrast caller and browser tests) and two new files ([renderer](../src/lib/native-visual-preview.ts) and [synthetic tests](../src/lib/native-visual-preview.test.ts)). Commit approval remains pending.
 
@@ -439,3 +441,19 @@ The initial full Chromium run caught a chart scroll regression after **Next**. T
 ### Human acceptance for #75
 
 All manual acceptance tests passed. Human review approved complete ZIP delivery, equivalent archive contents in both chart viewing modes, individual SVG equivalence, saved-revision readiness, Canva compatibility and continued Import download behavior. No outstanding findings for #75.
+
+## Digital guide acceptance
+
+Karli accepted both regenerated artworks for [#76](https://github.com/bsul24/bead-chart-generator/issues/76) and [#45](https://github.com/bsul24/bead-chart-generator/issues/45). She saved the Pattern, reopened it, repositioned a motif, saved again and regenerated the Stringing Charts and Visual Preview from that second save. Combined and Broken out Row 38 and configurable Stringing Section grouping passed. Karli needs no additional Terminal Bead cue.
+
+Karli created the Pattern natively without Bead-n-String. Assignments, Stringing Quantities and both exported artworks matched the saved design. The PDFs used her actual Worksheet and intended landscape template. At her intended digital reading size, Karli could read the Bead Letters, row numbers, rulers and Indicator Bead labels, distinguish taper gaps, follow the instructions and resume a row.
+
+Independent inspection found vector artwork in both Canva PDF Standard and PDF Print with default options. Visual Preview pages measured 11 × 8.5 inches landscape with artwork approximately 10.4 inches wide. Sample Worksheet pages measured 18 × 24 inches. The [earlier raster result](prototypes/native-artwork-45.md#early-canva-smoke-test) applied to the prototype. Karli plans digital distribution, so the pilot checks readability in the digital guide. No physical print test was required or performed.
+
+### Human review checkpoint
+
+Documentation base `5e86bc2e63b714fae367385afd713d6f02182c8e`. Only this record and the two Canva prototype notes have uncommitted changes. The [acceptance report](https://github.com/bsul24/bead-chart-generator/issues/45#issuecomment-7753108993) records the verdict and measurements without private files. No artwork defect was reported.
+
+The [#73 walkthrough](#review-handoff-for-73) verified that disabling final partial merge changed five sections to six without changing quantities. [#74](#human-acceptance-for-74) covered saved artwork fidelity and [#75](#human-acceptance-for-75) covered ZIP equivalence.
+
+All acceptance criteria for [#76](https://github.com/bsul24/bead-chart-generator/issues/76) and #45 are satisfied. Both issues remain open for human review. Review the wider [#46 walkthrough](https://github.com/bsul24/bead-chart-generator/issues/46) separately against [#38](https://github.com/bsul24/bead-chart-generator/issues/38).
