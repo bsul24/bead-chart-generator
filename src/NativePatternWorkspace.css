@@ -469,3 +469,53 @@
   border-top: 1px solid #d5ded7;
   padding-top: 0.5rem;
 }
+
+.native-help {
+  width: min(44rem, 94vw);
+  max-height: 92dvh;
+  padding: 0;
+  border: 1px solid #80958a;
+  border-radius: 0.75rem;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+.native-help[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.native-help::backdrop {
+  background: rgb(25 45 42 / 55%);
+}
+
+.native-help header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+  background: #f2f5f2;
+  border-bottom: 1px solid #d5ded7;
+}
+
+.native-help [role="region"] {
+  padding: 1rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  outline-offset: -4px;
+}
+
+.native-help h3 {
+  margin: 0;
+  color: #176551;
+  font-size: 1.125rem;
+}
+
+.native-help :is(ul, ol) {
+  margin: 0.5rem 0 1.25rem;
+  padding-left: 1.25rem;
+}
+
+.native-help li + li {
+  margin-top: 0.5rem;
+}

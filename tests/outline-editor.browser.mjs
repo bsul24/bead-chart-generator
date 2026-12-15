@@ -4435,3 +4435,80 @@ test("native ZIP cancellation and Pattern replacement release the queue for othe
   ]);
   assert.equal(await view.getByRole("alert").count(), 0);
 });
+
+test("native Help keeps keyboard focus inside and preserves the selected motif on dismissal", async (t) => {
+  const page = await openNativePainting(t);
+  const bead = nativeSlot(page, "1:3");
+  await bead.click();
+  await nativeButton(page, "Select motif").click();
+  await bead.click();
+  assert.equal(await bead.getAttribute("aria-pressed"), "true");
+
+  const help = nativeButton(page, "Help");
+  await help.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Help" });
+  const close = dialog.getByRole("button", { name: "Close" });
+  assert.ok(await isFocused(close));
+  assert.deepEqual(await dialog.getByRole("heading").allTextContents(), ["Designer", "Keyboard", "Artwork"]);
+  await undoNative(page).focus();
+  assert.ok(await isFocused(close));
+  for (const key of ["Tab", "Tab", "Shift+Tab", "Shift+Tab"]) {
+    await page.keyboard.press(key);
+    assert.ok(await dialog.locator(":focus-visible").count());
+  }
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  assert.ok(await isFocused(help));
+
+  await help.click();
+  await dialog.getByRole("heading", { name: "Keyboard" }).click();
+  assert.ok(await dialog.isVisible());
+  const box = await dialog.boundingBox();
+  const middle = box.y + box.height / 2;
+  await page.mouse.click(box.x, middle);
+  assert.ok(await dialog.isVisible(), "clicking the dialog border keeps Help open");
+  await page.mouse.click(box.x - 10, middle);
+  await dialog.waitFor({ state: "hidden" });
+  assert.ok(await isFocused(help));
+  assert.equal(await nativeButton(page, "Select motif").getAttribute("aria-pressed"), "true");
+  assert.equal(await bead.getAttribute("aria-pressed"), "true");
+  assert.ok(await nativeButton(page, "Save Pattern").isEnabled());
+  await undoNative(page).click();
+  assert.equal(await nativeColor(page, "1:3"), "Unassigned");
+});
+
+test("native Help scrolls at narrow widths and preserves pending Artwork settings and section", async (t) => {
+  const page = await openNativePainting(t);
+  await nativeButton(page, "Fill all").click();
+  await nativeButton(page, "Save Pattern").click();
+  await nativeButton(page, "Artwork").click();
+  const charts = page.getByRole("tab", { name: "Stringing Charts" });
+  await charts.click();
+  await artworkMode(page).selectOption("single");
+  const section = page.getByRole("combobox", { name: "Stringing Section" });
+  await section.selectOption("2");
+  const rows = page.getByLabel("Crochet Rows per Stringing Section");
+  await rows.fill("4");
+  await page.setViewportSize({ width: 320, height: 300 });
+  const help = nativeButton(page, "Help");
+  await help.press("Space");
+  const dialog = page.getByRole("dialog", { name: "Help" });
+  const topics = dialog.getByRole("region", { name: "Help topics" });
+  await page.keyboard.press("Tab");
+  assert.ok(await hasFocusRing(topics));
+  assert.ok(await topics.evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight > node.clientHeight));
+  await page.keyboard.press("End");
+  await page.waitForFunction(node => node.scrollTop + node.clientHeight >= node.scrollHeight - 1, await topics.elementHandle());
+  const close = dialog.getByRole("button", { name: "Close" });
+  const box = await close.boundingBox();
+  assert.ok(box.y >= 0 && box.y + box.height <= 300 && box.x >= 0 && box.x + box.width <= 320);
+  await page.keyboard.press("Shift+Tab");
+  assert.ok(await isFocused(close));
+  await page.keyboard.press("Enter");
+  assert.ok(await isFocused(help));
+  assert.equal(await charts.getAttribute("aria-selected"), "true");
+  assert.equal(await section.inputValue(), "2");
+  assert.equal(await rows.inputValue(), "4");
+  assert.ok(await nativeButton(page, "Apply settings").isEnabled());
+  assert.ok(await nativeButton(page, "Save Pattern").isDisabled());
+});

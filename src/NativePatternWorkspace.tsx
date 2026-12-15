@@ -59,6 +59,7 @@ import { nativeBandPitch, projectNativeDesign, type NativeMotifTranslation } fro
 import { isLegacyPilotGeometry, pilotPatternGeometry } from "./lib/pilot-pattern-geometry";
 import { getSwatch, previewPlaceholderFill } from "./lib/swatches";
 import type { DesignSlot, NativePattern, NativePatternGeometry, PositionId } from "./types/pattern";
+import NativeHelp from "./NativeHelp";
 import NativeArtworkView from "./NativeArtworkView";
 import "./NativePatternWorkspace.css";
 
@@ -807,6 +808,7 @@ function NativePatternEditor({ editor, revisionCurrent, transition, commitEdit, 
               setArtworkOpen(true);
             }}>Artwork</button>
           </div>
+          <NativeHelp />
           <div className="native-tool-row" role="group" aria-label="Edit history">
             <button type="button" className="secondary-button" disabled={!undo} onClick={() => {
               cancelGesture();
