@@ -4181,28 +4181,29 @@ const nativeZipButton = (page) => page.locator(".native-artwork").getByRole("but
   name: "Download All SVGs", exact: true,
 });
 
-test("native Stringing Chart ZIP includes every saved Stringing Section with the same bytes as the individual SVGs", async (t) => {
-  const page = await openNativePainting(t, undefined, "Étoile / Canvas?");
-  const click = (name) => nativeButton(page, name).click();
-  const view = page.locator(".native-artwork");
-  const zip = nativeZipButton(page);
+// Chromium can suppress the 11th rapid download. Keep each ZIP and its five SVGs on a fresh page.
+for (const format of ["combined", "broken-out"]) {
+  test(`native Stringing Chart ZIP matches every individual SVG with Row 38 ${format}`, async (t) => {
+    const page = await openNativePainting(t, undefined, "Étoile / Canvas?");
+    const click = (name) => nativeButton(page, name).click();
+    const view = page.locator(".native-artwork");
+    const zip = nativeZipButton(page);
 
-  await click("Artwork");
-  await artworkTab(page, "Stringing Charts").click();
-  assert.ok(await zip.isDisabled());
-  await click("Designer");
-  await click("Fill all");
-  await page.getByRole("combobox", { name: "Paint Swatch" }).selectOption("A");
-  await nativeSlot(page, "2:10").click();
-  await click("Save Pattern");
-  await click("Artwork");
-  await artworkTab(page, "Stringing Charts").click();
-  await artworkMode(page).selectOption("single");
-  await artworkSection(page).selectOption("5");
-  await view.locator("svg[data-section-number='5']").waitFor();
-  assert.equal(await view.locator("svg[data-section-number]").count(), 1);
+    await click("Artwork");
+    await artworkTab(page, "Stringing Charts").click();
+    assert.ok(await zip.isDisabled());
+    await click("Designer");
+    await click("Fill all");
+    await page.getByRole("combobox", { name: "Paint Swatch" }).selectOption("A");
+    await nativeSlot(page, "2:10").click();
+    await click("Save Pattern");
+    await click("Artwork");
+    await artworkTab(page, "Stringing Charts").click();
+    await artworkMode(page).selectOption("single");
+    await artworkSection(page).selectOption("5");
+    await view.locator("svg[data-section-number='5']").waitFor();
+    assert.equal(await view.locator("svg[data-section-number]").count(), 1);
 
-  for (const format of ["combined", "broken-out"]) {
     if (format === "broken-out") {
       await view.getByLabel("Row 38 format").selectOption(format);
       assert.ok(await zip.isDisabled());
@@ -4226,8 +4227,8 @@ test("native Stringing Chart ZIP includes every saved Stringing Section with the
       const svg = await readNativeSvg(page, `Stringing Section ${number}`, filename);
       assert.deepEqual(Buffer.from(entries[filename]), Buffer.from(svg));
     }
-  }
-});
+  });
+}
 
 async function holdZipReads(page, count = 1) {
   await page.evaluate(count => {
