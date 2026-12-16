@@ -148,12 +148,20 @@ export function listenForNativeLibraryChanges(onChange: () => void) {
   return () => window.removeEventListener("storage", handleStorage);
 }
 
-type SaveOptions = { replace?: SavedNativePattern; copy?: false } | { copy: true; upgradeFrom?: SavedNativePattern };
+export class NativeLibraryReadError extends Error {}
+
+type SaveOptions = { replace: SavedNativePattern; verifyOnly: true; copy?: false } | { replace?: SavedNativePattern; copy?: false } | { copy: true; upgradeFrom?: SavedNativePattern };
 
 export function saveNativePattern(pattern: NativePattern, options: SaveOptions = {}) {
   // Web Storage writes a single value atomically. Hold the lock across the read and write as well.
   return navigator.locks.request(libraryKey, () => {
-    const { version, patterns: library } = readLibrary();
+    let contents;
+    try {
+      contents = readLibrary();
+    } catch (error) {
+      throw new NativeLibraryReadError(String(error), { cause: error });
+    }
+    const { version, patterns: library } = contents;
     if (options.copy && options.upgradeFrom) {
       const source = findSavedNativePattern(library, options.upgradeFrom.pattern.name);
       if (source?.revision !== options.upgradeFrom.revision || source.version !== 1 ||
@@ -173,6 +181,8 @@ export function saveNativePattern(pattern: NativePattern, options: SaveOptions =
     if (current?.revision !== replace?.revision) {
       throw new NativePatternConflict("A saved Pattern with this name changed or already exists.");
     }
+
+    if ("verifyOnly" in options) return { patterns: library, saved: options.replace };
 
     const artworkSettings = readNativeArtworkSettings(pattern.artworkSettings);
     const saved: SavedNativePattern = {

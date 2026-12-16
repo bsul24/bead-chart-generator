@@ -58,11 +58,12 @@ export default function NativeHelp() {
           </ul>
           <h3>Artwork</h3>
           <ol>
-            <li>You can preview unfinished work and use <b>Save Pattern</b> to keep it in this browser.
+            <li>Use <b>Save Pattern</b> once to keep even unfinished work in this browser.
+              After that, changes save automatically after about 30 seconds, including while you work in Import.
               Check Stringing Quantities and use <b>Locate in designer</b> to fill missing colors.</li>
             <li>Review the <b>Visual Preview</b> and check <b>Stringing Charts</b> one section at a time or all together.</li>
             <li>Valid bead size and chart layout edits normally update live. For pending changes like section grouping,
-              choose <b>Apply settings</b> or <b>Discard input</b>. Use <b>Save Pattern</b> after edits.</li>
+              choose <b>Apply settings</b> or <b>Discard input</b>. Use <b>Save Pattern</b> to save immediately.</li>
             <li>Both downloads require a complete, current saved revision. Follow the status until it says <b>Ready to export</b>.
               {" "}<b>Download SVG</b> saves the Visual Preview or one Stringing Section.
               {" "}<b>Download All SVGs</b> gives you a ZIP of charts only.</li>

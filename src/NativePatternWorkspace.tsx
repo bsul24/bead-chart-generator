@@ -22,12 +22,14 @@ import {
   isNativeSessionDirty,
   redoNativeEdit,
   undoNativeEdit,
+  verifyNativeRevision,
   type NativeEditingSession,
 } from "./lib/native-editing-session";
 import {
   findSavedNativePattern,
   listenForNativeLibraryChanges,
   NativePatternConflict,
+  NativeLibraryReadError,
   parseNativeBackup,
   readNativeLibrary,
   saveNativePattern,
@@ -61,6 +63,7 @@ import { getSwatch, previewPlaceholderFill } from "./lib/swatches";
 import type { DesignSlot, NativePattern, NativePatternGeometry, PositionId } from "./types/pattern";
 import NativeHelp from "./NativeHelp";
 import NativeArtworkView from "./NativeArtworkView";
+import { useNativeAutosave } from "./useNativeAutosave";
 import "./NativePatternWorkspace.css";
 
 function describeGeometry({ stitchesAround, designRowCount, beadSize, bottomDepth }: NativePatternGeometry["dimensions"]) {
@@ -104,37 +107,72 @@ function loadLibrary(): LibraryState {
   }
 }
 
-export default function NativePatternWorkspace() {
+export default function NativePatternWorkspace({ onWarning }: { onWarning: (warning: string) => void }) {
   const [editor, setEditor] = useState<NativeEditorState>();
   const session = editor?.session;
   const [library, setLibrary] = useState(loadLibrary);
-  const [selectedName, setSelectedName] = useState("");
+  // Each selection has its own identity, even when the designer reselects the same name.
+  const [librarySelection, setLibrarySelection] = useState({ name: "" });
   const [message, setMessage] = useState("");
   const [downloadError, setDownloadError] = useState("");
   const [creatingAnother, setCreatingAnother] = useState(false);
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState("");
-  const [restoring, setRestoring] = useState(false);
+  // Keep the revision offered by Restore fixed until the designer reviews a conflict.
+  const [restoreLibrary, setRestoreLibrary] = useState<SavedNativePattern[]>();
+  const restoring = restoreLibrary !== undefined;
   const [writing, setWriting] = useState<"save" | "restore" | "upgrade">();
   const sessionId = useRef(0);
   const startAnotherButton = useRef<HTMLButtonElement>(null);
   const restoreButton = useRef<HTMLButtonElement>(null);
   const creating = !session || creatingAnother;
-  const dirty = Boolean(session && isNativeSessionDirty(session));
+  const { atRisk, requestSave, setCanvasActive, setSlider } = useNativeAutosave(
+    session, creating || restoring || writing === "upgrade", saveCurrent,
+  );
+  const dirty = session && isNativeSessionDirty(session);
   const editorId = session?.id;
   const saveFeedback = session?.saveFeedback;
-  const saveError = saveFeedback?.error === "conflict"
-    ? "A saved Pattern with this name changed or already exists. Save your edits as a copy."
-    : saveFeedback?.error === "write"
-      ? `Could not save the Pattern. Your edits are still open. Check browser storage, then try ${saveFeedback.copy ? "Save as a copy" : "Save Pattern"} again.`
-      : "";
-  const selected = findSavedNativePattern(library.patterns, selectedName);
+  let saveError = "";
+  if (library.readFailed && session) {
+    saveError = "Could not verify the saved revision. Retry opening the Pattern library.";
+  } else if (saveFeedback?.error === "conflict") {
+    saveError = "The saved Pattern changed, is missing or the name is in use. Save as a copy or open a saved Pattern.";
+  } else if (saveFeedback?.error === "write") {
+    const action = saveFeedback.copy ? "Save as a copy" : "Save Pattern";
+    saveError = `Could not save the Pattern. Your edits are still open. Check browser storage, then try ${action} again.`;
+  }
+  useEffect(() => onWarning(saveError), [onWarning, saveError]);
+  const selected = findSavedNativePattern(library.patterns, librarySelection.name);
   const savedGeometry = session?.saved?.pattern.geometry;
   const legacyPilot = useMemo(() => savedGeometry && isLegacyPilotGeometry(savedGeometry), [savedGeometry]);
 
+  const libraryRefresh = useRef(0);
+  const refreshLibrary = useCallback(() => {
+    libraryRefresh.current++;
+    const latest = loadLibrary();
+    setLibrary(current => latest.readFailed ? { ...current, readFailed: true } : latest);
+    if (!latest.readFailed) {
+      setEditor(current => current && updateNativeEditorSession(current, session =>
+        verifyNativeRevision(session, findSavedNativePattern(latest.patterns, session.pattern.name))));
+    }
+    return latest;
+  }, []);
+
+  const hasSavedPattern = !!session?.saved;
   useEffect(() => listenForNativeLibraryChanges(() => {
-    setLibrary((current) => current.stale ? current : { ...current, stale: true });
-  }), []);
+    if (hasSavedPattern) refreshLibrary();
+    else {
+      libraryRefresh.current++;
+      setLibrary(current => ({ ...current, stale: true }));
+    }
+  }), [hasSavedPattern, refreshLibrary]);
+
+  // Call after queuing the accepted session. An intervening refresh may have
+  // seen either side of the write, so neither cached snapshot is authoritative.
+  function publishLibrary(start: number, patterns: SavedNativePattern[]) {
+    if (start !== libraryRefresh.current) refreshLibrary();
+    else setLibrary({ patterns, readFailed: false });
+  }
 
   const transitionEditor = useCallback((transition: NativeEditorTransition) => {
     setEditor((current) => current && current.session.id === editorId ? transition(current) : current);
@@ -172,24 +210,37 @@ export default function NativePatternWorkspace() {
   }
 
   async function saveCurrent(copy = false) {
-    if (!session || writing) return;
+    if (!session || writing) return false;
     const [saving, request] = beginNativeSave(session, copy);
-    updateSession(() => saving);
+    updateSession(current => current === session ? saving : beginNativeSave(current, copy)[0]);
     setMessage("");
+    const refreshAtStart = libraryRefresh.current;
     setWriting("save");
     try {
-      const { patterns, saved } = await saveNativePattern(request.pattern, request.copy ? { copy: true } : { replace: request.replace });
-      if (sessionId.current !== session.id) return;
-      setLibrary({ patterns, readFailed: false });
-      setSelectedName(saved.pattern.name);
+      const options = request.copy ? { copy: true } as const
+        : request.replace && !dirty ? { replace: request.replace, verifyOnly: true } as const
+        : { replace: request.replace };
+      const { patterns, saved } = await saveNativePattern(request.pattern, options);
+      if (sessionId.current !== session.id) return false;
+      if (!session.saved || copy) {
+        setLibrarySelection(current => current === librarySelection ? { name: saved.pattern.name } : current);
+      }
       updateSession((current) => completeNativeSave(current, request, { saved }));
+      publishLibrary(refreshAtStart, patterns);
+      return true;
     } catch (error) {
-      if (sessionId.current !== session.id) return;
+      if (sessionId.current !== session.id) return false;
+      if (error instanceof NativeLibraryReadError) {
+        updateSession(current => completeNativeSave(current, request, { error: "read" }));
+        setLibrary((current) => ({ ...current, readFailed: true }));
+        return false;
+      }
       const reason = error instanceof NativePatternConflict ? "conflict" : "write";
-      if (reason === "conflict") setLibrary(loadLibrary());
+      if (reason === "conflict" || library.readFailed) refreshLibrary();
       updateSession((current) => completeNativeSave(current, request, { error: reason }));
+      return false;
     } finally {
-      setWriting(undefined);
+      if (sessionId.current === session.id) setWriting(undefined);
     }
   }
 
@@ -197,17 +248,20 @@ export default function NativePatternWorkspace() {
     if (writing || !session?.saved || !legacyPilot) return;
     if (!window.confirm("Save an upgraded copy with an unassigned terminal bead? The original saved Pattern and its backup will remain available.")) return;
     setMessage("");
+    const refreshAtStart = libraryRefresh.current;
     setWriting("upgrade");
     try {
       const { patterns, saved } = await saveNativePattern(session.pattern, { copy: true, upgradeFrom: session.saved });
       if (sessionId.current !== session.id) return;
-      setLibrary({ patterns, readFailed: false });
-      setSelectedName(saved.pattern.name);
+      setLibrarySelection({ name: saved.pattern.name });
       startSession(saved.pattern, saved);
+      publishLibrary(refreshAtStart, patterns);
     } catch (error) {
       if (sessionId.current !== session.id) return;
-      if (error instanceof NativePatternConflict) {
-        setLibrary(loadLibrary());
+      if (error instanceof NativeLibraryReadError) {
+        setLibrary(current => ({ ...current, readFailed: true }));
+      } else if (error instanceof NativePatternConflict) {
+        refreshLibrary();
         setMessage(error.message);
       } else {
         setMessage("Could not save the upgraded copy. Your edits are still open. Check browser storage, then try Upgrade as a copy again.");
@@ -218,9 +272,8 @@ export default function NativePatternWorkspace() {
   }
 
   function openSelected() {
-    if (!selected || (dirty && !window.confirm("Discard unsaved edits and open the saved Pattern?"))) return;
-    const latest = loadLibrary();
-    setLibrary(latest);
+    if (!selected || (atRisk && !window.confirm("Discard unsaved edits and open the saved Pattern?"))) return;
+    const latest = refreshLibrary();
     if (latest.readFailed) return;
     const saved = findSavedNativePattern(latest.patterns, selected.pattern.name);
     if (saved) startSession(saved.pattern, saved);
@@ -229,8 +282,7 @@ export default function NativePatternWorkspace() {
 
   function downloadBackup(selected: SavedNativePattern) {
     try {
-      const latest = loadLibrary();
-      if (!latest.readFailed) setLibrary(latest);
+      const latest = refreshLibrary();
       const saved = latest.readFailed ? selected : findSavedNativePattern(latest.patterns, selected.pattern.name);
       if (!saved) {
         setDownloadError("This Pattern is no longer in the library. Choose another saved Pattern.");
@@ -246,20 +298,25 @@ export default function NativePatternWorkspace() {
   }
 
   async function restorePattern(pattern: NativePattern, replace?: SavedNativePattern) {
-    if (writing || (dirty && !window.confirm("Discard unsaved edits and open the restored Pattern?"))) return;
+    if (writing || (atRisk && !window.confirm("Discard unsaved edits and open the restored Pattern?"))) return;
     const initiatingSession = sessionId.current;
+    const refreshAtStart = libraryRefresh.current;
     setWriting("restore");
     try {
       const { patterns, saved } = await saveNativePattern(pattern, replace ? { replace } : { copy: true });
       if (sessionId.current !== initiatingSession) return;
-      setLibrary({ patterns, readFailed: false });
-      setSelectedName(saved.pattern.name);
-      setRestoring(false);
+      setLibrarySelection({ name: saved.pattern.name });
+      setRestoreLibrary(undefined);
       startSession(saved.pattern, saved);
+      publishLibrary(refreshAtStart, patterns);
     } catch (error) {
       if (sessionId.current !== initiatingSession) return;
-      if (error instanceof NativePatternConflict) {
-        setLibrary(loadLibrary());
+      if (error instanceof NativeLibraryReadError) {
+        setLibrary(current => ({ ...current, readFailed: true }));
+        setMessage("Could not verify the saved revision. Check browser storage and retry Restore.");
+      } else if (error instanceof NativePatternConflict) {
+        const latest = refreshLibrary();
+        if (!latest.readFailed) setRestoreLibrary(latest.patterns);
         setMessage("The saved Pattern changed. Review the current restore options and try again.");
       } else {
         setMessage("Could not restore the Pattern. Check that browser storage is available, then try restoring again.");
@@ -269,11 +326,15 @@ export default function NativePatternWorkspace() {
     }
   }
 
-  const visibleMessage = message || (!restoring && !writing ? saveError : "");
+  const status = library.readFailed ? "Saved revision unverified"
+    : saveFeedback?.error === "conflict" ? "Save conflict"
+    : saveError ? "Save failed — changes remain open" : writing === "save" ? "Saving…"
+    : !session?.saved ? "Not saved yet" : dirty ? "Unsaved changes" : "Saved to this browser";
+  const visibleMessage = message || (!restoring ? saveError : "");
   return (
     <div className="native-workspace">
-      {writing && <p role="status">{writing === "upgrade" ? "Saving upgraded copy…" : writing === "restore" ? "Restoring Pattern…" : "Saving Pattern…"}</p>}
-      <div inert={Boolean(writing)}>
+      {writing && writing !== "save" && <p role="status">{writing === "upgrade" ? "Saving upgraded copy…" : "Restoring Pattern…"}</p>}
+      <div inert={writing === "upgrade" || writing === "restore"}>
         <section className="import-panel native-library" aria-labelledby="native-library-heading" hidden={restoring}>
           <h2 id="native-library-heading">Pattern library</h2>
           <div className="native-tool-row">
@@ -281,36 +342,36 @@ export default function NativePatternWorkspace() {
               <>
                 <label htmlFor="native-saved-pattern">Saved Pattern</label>
                 <select id="native-saved-pattern" value={selected?.pattern.name ?? ""}
-                  onChange={(event) => setSelectedName(event.currentTarget.value)}>
+                  onChange={(event) => setLibrarySelection({ name: event.currentTarget.value })}>
                   <option value="" disabled>Choose a Pattern</option>
                   {library.patterns.map(({ pattern }) => <option key={pattern.name} value={pattern.name}>{pattern.name}</option>)}
                 </select>
-                <button type="button" className="secondary-button" disabled={!selected} onClick={openSelected}>Open saved Pattern</button>
+                <button type="button" className="secondary-button" disabled={!selected || !!writing} onClick={openSelected}>Open saved Pattern</button>
                 <button type="button" className="secondary-button" disabled={!selected}
                   onClick={() => selected && downloadBackup(selected)}>Download saved backup</button>
               </>
             )}
-            <button type="button" className="secondary-button" ref={restoreButton} onClick={() => {
-              setLibrary(loadLibrary());
+            <button type="button" className="secondary-button" disabled={!!writing} ref={restoreButton} onClick={() => {
+              const latest = refreshLibrary();
               setMessage("");
-              setRestoring(true);
+              if (!latest.readFailed) setRestoreLibrary(latest.patterns);
             }}>Restore a backup</button>
             {(library.stale || library.readFailed) && (
-              <button type="button" className="secondary-button" onClick={() => setLibrary(loadLibrary())}>
+              <button type="button" className="secondary-button" onClick={refreshLibrary}>
                 {library.readFailed ? "Retry opening library" : "Refresh Pattern library"}
               </button>
             )}
           </div>
-          {library.readFailed && (
+          {library.readFailed && !session && (
             <p className="import-error" role="alert">Could not open the Pattern library. Check browser storage and retry.</p>
           )}
           {downloadError && <p className="import-error" role="alert">{downloadError}</p>}
         </section>
         {restoring && (
-          <NativePatternRestore library={library.patterns} onRestore={restorePattern} onChooseFile={() => setMessage("")} onCancel={() => {
+          <NativePatternRestore library={restoreLibrary} onRestore={restorePattern} onChooseFile={() => setMessage("")} onCancel={() => {
             flushSync(() => {
               setMessage("");
-              setRestoring(false);
+              setRestoreLibrary(undefined);
             });
             restoreButton.current?.focus();
           }} />
@@ -320,7 +381,7 @@ export default function NativePatternWorkspace() {
           <section className="import-panel native-creation" aria-labelledby="native-creation-heading" hidden={restoring}>
             <h2 id="native-creation-heading">{session ? "Create another Pattern" : "Create a native Pattern"}</h2>
             <p>{describeGeometry(pilotPatternGeometry.dimensions)}</p>
-            {dirty && <p>Creating another Pattern discards unsaved edits to the open Pattern.</p>}
+            {atRisk && <p>Creating another Pattern discards unsaved edits to the open Pattern.</p>}
             <form onSubmit={createPattern}>
               <label htmlFor="native-name">Pattern name</label>
               <input id="native-name" type="text" value={name} autoFocus={creatingAnother}
@@ -343,22 +404,25 @@ export default function NativePatternWorkspace() {
           </section>
         )}
         {editor && (
-          <div hidden={creating || restoring}>
-            <NativePatternEditor key={editor.session.id} editor={editor}
-              revisionCurrent={!library.stale && !library.readFailed &&
+          <div hidden={creating || restoring} onPointerDownCapture={(event) => {
+            if (event.target instanceof HTMLInputElement && event.target.type === "range") setSlider(event.pointerId);
+          }}>
+            <NativePatternEditor key={editor.session.id} editor={editor} setCanvasActive={setCanvasActive}
+              revisionCurrent={!editor.session.canSaveCopy && !library.stale && !library.readFailed &&
                 findSavedNativePattern(library.patterns, editor.session.pattern.name)?.revision === editor.session.saved?.revision}
               transition={transitionEditor} commitEdit={commitEdit}
               undo={editor.session.undo ? () => updateSession(undoNativeEdit) : undefined}
               redo={editor.session.redo ? () => updateSession(redoNativeEdit) : undefined}
               actions={
                 <>
-                  <p role="status">{dirty ? "Unsaved edits" : "Saved to this browser"}</p>
+                  <p role="status"><strong>{status}</strong></p>
+                  {!session?.saved && <p>Save Pattern once to turn on autosave.</p>}
                   {legacyPilot && <p>This saved pilot has 71 beads in the final row. Upgrade a copy to add the terminal bead.</p>}
                   <div className="native-tool-row">
-                    <button type="button" disabled={!dirty} onClick={() => saveCurrent()}>Save Pattern</button>
-                    {editor.session.canSaveCopy && <button type="button" onClick={() => saveCurrent(true)}>Save as a copy</button>}
-                    {legacyPilot && <button type="button" className="secondary-button" onClick={upgradeCurrent}>Upgrade as a copy</button>}
-                    <button type="button" className="secondary-button" ref={startAnotherButton} onClick={() => {
+                    <button type="button" disabled={editor.session.canSaveCopy} onClick={() => requestSave()}>Save Pattern</button>
+                    {editor.session.canSaveCopy && <button type="button" disabled={!!writing} onClick={() => requestSave(true)}>Save as a copy</button>}
+                    {legacyPilot && <button type="button" className="secondary-button" disabled={!!writing} onClick={upgradeCurrent}>Upgrade as a copy</button>}
+                    <button type="button" className="secondary-button" disabled={!!writing} ref={startAnotherButton} onClick={() => {
                       setName("");
                       setNameError("");
                       setCreatingAnother(true);
@@ -442,7 +506,8 @@ function describeMotifPlacement(placement: NativeMotifPlacement) {
   return details || `${placement.landed.size} bead ${placement.landed.size === 1 ? "position" : "positions"} ready to place.`;
 }
 
-function NativePatternEditor({ editor, revisionCurrent, transition, commitEdit, undo, redo, actions }: {
+function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transition, commitEdit, undo, redo, actions }: {
+  setCanvasActive: (active: boolean) => void;
   editor: NativeEditorState;
   revisionCurrent: boolean;
   transition: (update: NativeEditorTransition) => void;
@@ -524,6 +589,7 @@ function NativePatternEditor({ editor, revisionCurrent, transition, commitEdit, 
     const current = stroke.current;
     if (!current) return;
     stroke.current = null;
+    setCanvasActive(false);
     if (current.frame !== undefined) cancelAnimationFrame(current.frame);
     // Commit once per stroke. The preview never changes the committed Pattern.
     if (commit) commitEdit((pattern) => paintNativePositions(pattern, current.visited, current.letter));
@@ -531,16 +597,17 @@ function NativePatternEditor({ editor, revisionCurrent, transition, commitEdit, 
     if (canvas.current?.hasPointerCapture(current.pointerId)) {
       canvas.current.releasePointerCapture(current.pointerId);
     }
-  }, [commitEdit]);
+  }, [commitEdit, setCanvasActive]);
 
   const clearMotifDrag = useCallback(() => {
     const current = motifDrag.current;
     if (!current) return;
     motifDrag.current = null;
+    setCanvasActive(false);
     if (current.frame !== undefined) cancelAnimationFrame(current.frame);
     if (motifPreview.current) motifPreview.current.hidden = true;
     if (current.element.hasPointerCapture(current.pointerId)) current.element.releasePointerCapture(current.pointerId);
-  }, []);
+  }, [setCanvasActive]);
 
   const cancelGesture = useCallback(() => {
     finishStroke(false);
@@ -615,6 +682,7 @@ function NativePatternEditor({ editor, revisionCurrent, transition, commitEdit, 
       grid: measurePaintGrid(event.currentTarget, projection, target.element),
     };
     stroke.current = current;
+    setCanvasActive(true);
     if (paintable) {
       visitPaintPosition(current, target.slot.id);
       scheduleStrokePreview(current);
@@ -678,6 +746,7 @@ function NativePatternEditor({ editor, revisionCurrent, transition, commitEdit, 
     target.element.focus({ preventScroll: true });
     target.element.setPointerCapture(pointerId);
     setPlacementMessage("");
+    setCanvasActive(true);
     motifDrag.current = {
       pointerId, element: target.element, source,
       view, startX: clientX, startY: clientY, x: clientX, y: clientY, moved: false,
