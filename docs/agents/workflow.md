@@ -1,5 +1,11 @@
 # Engineering workflow
 
+## Check existing behavior
+
+Before specifying or implementing an extension or replacement of an existing workflow, compare its requirements, implementation and acceptance tests. Identify behavior and infrastructure to reuse and flag intentional differences for review before coding. For example, when adapting Import controls for native Artwork, check the [MVP requirements](../first-version.md) and how Import handles live edits and invalid input.
+
+For significant interaction changes, include a representative task in the acceptance criteria, such as adjusting several settings while comparing Stringing Charts.
+
 ## Plan state transitions
 
 For nontrivial stateful or asynchronous work, record the transitions in the issue or linked implementation plan before coding. Prefer a short table. Brief prose is sufficient when it covers the relevant transitions clearly.
@@ -19,6 +25,8 @@ At meaningful phase boundaries, such as approval, implementation handoff, or a p
 
 ## Review before requesting commit approval
 
+Even when a skill calls for committing first, stop at human review with changes uncommitted. Commit, push, merge or close issues only when explicitly authorized for that action.
+
 1. Provide the reviewer the base commit SHA, the issue or agreed spec, the intended scope, and the verification results. Review the uncommitted diff, including relevant untracked files, against both the spec and repository standards.
 2. Check the planned transitions for derived and transient state against each path that changes its inputs. When review finds a lifecycle defect, inspect sibling operations that share the affected state, queue, or cleanup. Record which operations you checked and the outcome. For example, check both individual SVG and ZIP downloads when a previous Pattern's request affects the current Pattern.
-3. Address review findings, rerun affected checks, and update the review for any changes. Hand back the reviewed diff, verification results, and any open findings before requesting human approval to commit.
+3. Address review findings. After any changes, including those requested during human review, rerun relevant checks and refresh the affected independent reviews. Record verification and review status in the checkpoint. Return the reviewed diff, results and open findings for human approval.
