@@ -10,7 +10,7 @@ Karli approved **round-four variant C** as the default Visual Preview with no fu
 
 The approved sample is `docs/examples/canva-artwork/issue-45/round-4/c-rounded.svg`. It uses a nominal gap of 0.12 and no outline. Keep the prototype’s upright bold lettering, optical offsets and bilateral numbering. This supersedes horizontal elongation and round three’s softened proposals. The other samples remain comparison material. [#45](https://github.com/bsul24/bead-chart-generator/issues/45) · [Parent specification #38](https://github.com/bsul24/bead-chart-generator/issues/38)
 
-Run `node docs/prototypes/generate-canva-artwork.ts --issue-45 --round=4` from the repository root. To reproduce the Canva smoke test, open `docs/examples/canva-artwork/issue-45/round-4/compare.html?variant=c` and select **Open this SVG**. Verify the file is `c-rounded.svg`. The plain comparison starts at A. Use the private Star-centric fixture for this check. If it is absent, the generator labels the result as synthetic. Switch with the arrow keys or append `?variant=a`, `?variant=b` or `?variant=c`. Each SVG opens separately for Canva. The proposed trial width for the 996 × 620 frame is 10.4 inches on US Letter landscape. The actual placement width remains unconfirmed. The denser rows leave more vertical margin. The rulers follow the artwork.
+Run `node docs/prototypes/generate-canva-artwork.ts --issue-45 --round=4` from the repository root. To reproduce the Canva smoke test, open `docs/examples/canva-artwork/issue-45/round-4/compare.html?variant=c` and select **Open this SVG**. Verify the file is `c-rounded.svg`. The plain comparison starts at A. Use the private Star-centric fixture for this check. If it is absent, the generator labels the result as synthetic. Switch with the arrow keys or append `?variant=a`, `?variant=b` or `?variant=c`. Each SVG opens separately for Canva. The proposed trial width for the 996 × 620 frame is 10.4 inches on US Letter landscape. Production placement later measured approximately 10.4 inches. The denser rows leave more vertical margin. The rulers follow the artwork.
 
 | Variant | SVG | Face width × height | Height / width | Rotation | Row pitch | Radius | Nominal gap |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -92,11 +92,11 @@ Base SHA `2e884232f61f54fbb8c375332380d239d20b7e92`. Discovery changes are uncom
 - [#70](https://github.com/bsul24/bead-chart-generator/issues/70) starts each new Pattern with round-four C, sparse rulers enabled, Combined Row 38, established Chart Layout Settings and normal section defaults. Preserve a Pattern’s customized settings on reopen, copy and restore. Keep Import preferences independent.
 - [#72](https://github.com/bsul24/bead-chart-generator/issues/72) applies configurable grouping to all rows. With seven rows per section and final partial merge enabled, the final section displays Rows 38 through 29. With merge disabled it displays Rows 38 through 36 and the preceding section starts at Row 35. Neither the taper nor the Row 38 format forces a boundary.
 
-Use the existing Worksheet directions for Combined during production acceptance. Revisit a separate Terminal Bead cue only if the directions prove insufficient.
+Karli accepted both formats and configurable grouping without an additional Terminal Bead cue.
 
 ## Approved implementation slices
 
-See the [tracked restart checkpoint](../native-authoring-discovery.md#issue-45-restart-checkpoint) for dependencies. The [early Canva smoke test](#early-canva-smoke-test) is complete. Production acceptance remains with #76.
+See the [tracked restart checkpoint](../native-authoring-discovery.md#issue-45-restart-checkpoint) for dependencies. The [early Canva smoke test](#early-canva-smoke-test) is complete.
 
 1. [#69](https://github.com/bsul24/bead-chart-generator/issues/69) **Shared derivation.** From one captured Pattern, expose ordered positions, missing assignments, structural groups, Swatches and quantities. Expand groups back to canonical positions. Verify 3,564 beads, 60 skips, 44 structural IBs, 108 linked beads, mixed saved colors, the terminal once and partial totals. Check that a seam change leaves results identical.
 2. [#70](https://github.com/bsul24/bead-chart-generator/issues/70) **Saved artwork settings.** Round-trip independent dimensions, rulers, Row 38 format, Chart Layout Settings and section preferences through save, restart, copy and portable restore. Exercise absent settings, invalid restore without data loss and legacy upgrade as a copy. Keep the original recoverable and require a saved, assigned terminal for final export.
@@ -105,7 +105,7 @@ See the [tracked restart checkpoint](../native-authoring-discovery.md#issue-45-r
 5. [#73](https://github.com/bsul24/bead-chart-generator/issues/73) **Artwork view.** Show both previews and quantities from one working copy. In a browser, leave a position unassigned, locate it, complete it, change settings, fail a save and retry. Verify partial status, blocked exports and agreement after saving and reopening a motif revision.
 6. [#74](https://github.com/bsul24/bead-chart-generator/issues/74) **Individual SVG delivery.** Capture one complete saved revision and applied settings for the Visual Preview and each chart. Compare downloads with saved previews. Delay a request across edit, save, switch and view disposal. Check duplicate requests, late progress, failure, retry and cleanup against the owning request.
 7. [#75](https://github.com/bsul24/bead-chart-generator/issues/75) **Chart ZIP and regression.** Compare every archive entry with the corresponding individual SVG from the same capture. Repeat ownership checks with overlapping ZIP and individual downloads. Exercise production import, draft recovery, re-import and both existing download paths.
-8. [#76](https://github.com/bsul24/bead-chart-generator/issues/76) **Canva acceptance.** Place both regenerated artworks after reopening and revising a Pattern. Record actual dimensions, preset and PDF options. Inspect each output for vector retention or rasterization. Have Karli read the printed letters, rulers and IB labels, resume a row, distinguish taper gaps and follow Combined directions. The 10.4-inch trial width remains an estimate.
+8. [#76](https://github.com/bsul24/bead-chart-generator/issues/76) **Canva acceptance.** Karli accepted the regenerated artwork for digital guides. See the [production results and review checklist](../native-authoring-discovery.md#digital-guide-acceptance).
 
 ## Round four verification
 
@@ -122,6 +122,6 @@ Independent PDF inspection of the approved round-four C prototype confirmed Canv
 | `Untitled design (5).pdf` | PDF Standard | 177,803 bytes | 7,339 vector drawing operations, no embedded raster images, outlined lettering retained |
 | `Untitled design (6).pdf` | PDF Print | 3,429,387 bytes | Embedded 3,084 × 1,919 raster artwork at 300 PPI with its transparency mask retained |
 
-Additional export options remain unconfirmed. Physical print readability and full production acceptance remain open under [#76](https://github.com/bsul24/bead-chart-generator/issues/76).
+The additional prototype options remain unconfirmed. In [production](../native-authoring-discovery.md#digital-guide-acceptance), both presets retained vector artwork at default settings. PDF Print names an export preset. No physical print test was performed.
 
-Keep both PDFs private. For the production walkthrough, record actual placement dimensions and export settings for each PDF, inspect both regenerated artworks and check readability and row tracking on paper.
+Keep both PDFs private. Karli confirmed readability and row resumption at her intended digital reading size in the actual Worksheet and landscape template. The [production acceptance record](../native-authoring-discovery.md#digital-guide-acceptance) includes placement measurements and export settings.
