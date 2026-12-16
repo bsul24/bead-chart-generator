@@ -5,8 +5,10 @@ import {
   completeNativeSave,
   createNativeEditingSession,
   isNativeSessionDirty,
+  hasNativeWorkAtRisk,
   redoNativeEdit,
   undoNativeEdit,
+  verifyNativeRevision,
 } from "./native-editing-session";
 import { createPilotPattern, fillNativePattern, paintNativePosition, setNativeSwatch } from "./native-pattern";
 import type { NativePattern } from "../types/pattern";
@@ -208,4 +210,59 @@ test("a live slider edit that returns to its starting value preserves Undo and R
   expect(restored.undo).toBe(beforeDrag.undo);
   expect(restored.redo).toBe(beforeDrag.redo);
   expect(redoNativeEdit(restored).pattern.artworkSettings.chartLayout.groupWidth).toBe(60);
+});
+
+test("discard protection tracks actual edits, including Undo while a save is in flight", () => {
+  const fresh = createNativeEditingSession(1, mixed);
+  expect(hasNativeWorkAtRisk(fresh)).toBe(false);
+  const edited = commitNativeEdit(fresh, (pattern) => ({ ...pattern, showFirstRowMarker: !pattern.showFirstRowMarker }));
+  expect(hasNativeWorkAtRisk(edited)).toBe(true);
+  const [saving, request] = beginNativeSave(edited, false);
+  const undone = undoNativeEdit(saving);
+  expect(hasNativeWorkAtRisk(undone)).toBe(false);
+  expect(hasNativeWorkAtRisk(undone, request.pattern)).toBe(true);
+});
+
+test("a refresh that sees our own write before completion does not leave a conflict", () => {
+  const opened = createNativeEditingSession(1, mixed, savedRevision(mixed, "original"));
+  const [saving, request] = beginNativeSave(commitNativeEdit(opened, paintB));
+  const saved = savedRevision(request.pattern, "ours");
+  const refreshed = verifyNativeRevision(saving, saved);
+  expect(refreshed.canSaveCopy).toBe(false);
+  const finished = completeNativeSave(refreshed, request, { saved });
+  expect(finished.canSaveCopy).toBe(false);
+  expect(finished.saveFeedback?.error).toBeUndefined();
+});
+
+test("a newer or missing revision observed before completion still requires recovery", () => {
+  const opened = createNativeEditingSession(1, mixed, savedRevision(mixed, "original"));
+  const [saving, request] = beginNativeSave(commitNativeEdit(opened, paintB));
+  const saved = savedRevision(request.pattern, "ours");
+  for (const other of [savedRevision(request.pattern, "other"), undefined]) {
+    const refreshed = verifyNativeRevision(verifyNativeRevision(saving, saved), other);
+    const finished = completeNativeSave(refreshed, request, { saved });
+    expect(finished.saved?.revision).toBe("ours");
+    expect(finished.canSaveCopy).toBe(true);
+    expect(finished.saveFeedback?.error).toBe("conflict");
+  }
+});
+
+test("refresh while waiting for the lock keeps the old baseline until success or rejection", () => {
+  const original = savedRevision(mixed, "original");
+  const opened = createNativeEditingSession(1, mixed, original);
+  const [saving, request] = beginNativeSave(commitNativeEdit(opened, paintB));
+  const waiting = verifyNativeRevision(saving, original);
+  const saved = savedRevision(request.pattern, "ours");
+  expect(completeNativeSave(waiting, request, { saved }).canSaveCopy).toBe(false);
+
+  const changed = verifyNativeRevision(waiting, savedRevision(mixed, "other"));
+  for (const error of ["conflict", "write", "read"] as const) {
+    const failed = completeNativeSave(changed, request, { error });
+    expect(failed.saved).toBe(original);
+    expect(failed.saveFeedback?.error).toBe("conflict");
+    expect(failed.canSaveCopy).toBe(true);
+  }
+  const unreadable = completeNativeSave(waiting, request, { error: "read" });
+  expect(unreadable.canSaveCopy).toBe(false);
+  expect(verifyNativeRevision(unreadable, savedRevision(mixed, "other")).canSaveCopy).toBe(true);
 });

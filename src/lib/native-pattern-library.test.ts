@@ -117,7 +117,7 @@ function stubNativeLibraryStorage(initial: string | null = null) {
   const write = vi.fn((_key: string, value: string) => { stored = value; });
   vi.stubGlobal("window", { localStorage: { getItem: () => stored, setItem: write } });
   vi.stubGlobal("navigator", { locks: { request: async (_key: string, update: () => unknown) => update() } });
-  return { write, load: (value: string) => { stored = value; } };
+  return { write, load: (value: string | null) => { stored = value; } };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -174,4 +174,15 @@ test("a settings-only save round-trips, and saving changes to a copy leaves its 
   expect(readSource.revision).toBe(source.revision);
   expect(readSource.pattern.artworkSettings).toEqual(source.pattern.artworkSettings);
   expect(readCopy.pattern.artworkSettings).toEqual(changedSettings);
+});
+
+test("unchanged Save verifies the revision without rewriting, and detects a deleted Pattern", async () => {
+  const storage = stubNativeLibraryStorage();
+  const { saved } = await saveNativePattern(pattern);
+  const verify = () => saveNativePattern(saved.pattern, { replace: saved, verifyOnly: true });
+  expect((await verify()).saved).toBe(saved);
+  expect(storage.write).toHaveBeenCalledTimes(1);
+  storage.load(null);
+  await expect(verify()).rejects.toThrow("changed");
+  expect(storage.write).toHaveBeenCalledTimes(1);
 });

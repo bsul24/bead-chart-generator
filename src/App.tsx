@@ -37,6 +37,7 @@ const discardedDraftMessage = "The workspace was cleared. An older draft may rea
 const rowsPerSectionFormat = new Intl.NumberFormat("en-US", { useGrouping: false });
 
 function App() {
+  const [nativeWarning, setNativeWarning] = useState("");
   const [activeWorkspace, setActiveWorkspace] = useState<"import" | "native">("import");
 
   return (
@@ -48,8 +49,9 @@ function App() {
         <button type="button" aria-current={activeWorkspace === "native" ? "page" : undefined}
           onClick={() => setActiveWorkspace("native")}>Native Pattern editor</button>
       </nav>
+      {activeWorkspace === "import" && nativeWarning && <p role="alert" className="import-error">Native Pattern — {nativeWarning}</p>}
       <div hidden={activeWorkspace !== "import"}><PatternImportWorkspace /></div>
-      <div hidden={activeWorkspace !== "native"}><NativePatternWorkspace /></div>
+      <div hidden={activeWorkspace !== "native"}><NativePatternWorkspace onWarning={setNativeWarning} /></div>
     </main>
   );
 }

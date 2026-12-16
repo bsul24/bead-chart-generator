@@ -457,3 +457,53 @@ Documentation base `5e86bc2e63b714fae367385afd713d6f02182c8e`. Only this record 
 The [#73 walkthrough](#review-handoff-for-73) verified that disabling final partial merge changed five sections to six without changing quantities. [#74](#human-acceptance-for-74) covered saved artwork fidelity and [#75](#human-acceptance-for-75) covered ZIP equivalence.
 
 All acceptance criteria for [#76](https://github.com/bsul24/bead-chart-generator/issues/76) and #45 are satisfied. Both issues remain open for human review. Review the wider [#46 walkthrough](https://github.com/bsul24/bead-chart-generator/issues/46) separately against [#38](https://github.com/bsul24/bead-chart-generator/issues/38).
+
+## Issue #59 implementation checkpoint
+
+[Approved autosave lifecycle and human acceptance](https://github.com/bsul24/bead-chart-generator/issues/59) supersede the workspace-wide lock during ordinary saves in the [#61 plan](#issue-61-implementation-plan). Base `93fd57380b96757ab71f335d2a9e5564db65b45c`. The workspace, navigation, Help, editing session, library, tests and this record are modified locally. The new `src/useNativeAutosave.ts` is untracked. No commits.
+
+Manual Save and autosave capture committed edits through the same path. Reviewed first Save, clean verification, ordinary retry, conflict copy, Open, Create, Restore and Upgrade. Restore now retains the reviewed revision across external changes. A failed read preserves the session and blocks unsafe writes. If reading recovers and writing fails, guidance switches to write recovery. Late results preserve newer selections and feedback. Both individual SVG and ZIP requests still use the saved revision. The old mid-stroke Save expectation now checks that cancellation releases a queued Save without persisting preview paint.
+
+`npm run verify` passed 215 unit tests, 87 Chromium tests, lint, production build and glyph verification. A separate production Chromium run observed a Swatch-only edit persisted during Import about 32 seconds after starting the interaction. Restore as a copy retained the color. Holding the library lock while editing verified that the second change kept its own deadline and left the original untouched.
+
+### Interaction profile
+
+[Standard runner and workloads](interaction-benchmark.md) on the same i7-8700K, Node 24.18.0, headless Chromium 156.0.8078.4, 1920 × 1080 at scale 1. One warmup and three measured runs per mode. Frame ranges overlapped, so both runs were repeated. The repeat includes the final recovery fixes. Each cell lists the three p95 frame gaps in milliseconds.
+
+| Mode and gesture | Base | Working tree | Base repeat | Working tree repeat |
+| --- | --- | --- | --- | --- |
+| Development `dragPaint` | 16.7, 16.7, 16.8 | 16.7, 16.7, 16.7 | 16.7, 16.8, 16.8 | 16.7, 16.7, 16.7 |
+| Development `dragSmallMotif` | 16.7, 16.7, 16.8 | 16.7, 16.8, 16.7 | 16.7, 16.7, 16.7 | 16.7, 16.7, 16.8 |
+| Production `dragPaint` | 16.7, 16.7, 16.7 | 16.7, 16.7, 16.7 | 16.7, 16.7, 16.7 | 16.8, 16.8, 16.7 |
+| Production `dragSmallMotif` | 16.7, 16.8, 16.7 | 16.7, 16.8, 16.8 | 16.7, 16.7, 16.7 | 16.7, 16.7, 16.7 |
+
+Median p95 values stayed within 16.7–16.8 ms. The maximum interval was 33.3 ms once in baseline production painting and at most 16.8 ms in the working tree. Production paint took 758–799 ms before and 758–824 ms after, rounded. Every drag delivered 45 moves. Paint retained exactly 91 positions across a seam shift. The three-bead motif landed with one overwrite and exactly three selected positions.
+
+Independent spec and standards reviews found no remaining issues after fixes. `git diff --check` passed.
+
+### #59 concurrent library refresh follow-up
+
+| Event | Expected transition |
+| --- | --- |
+| A refresh finds the old saved revision while Save waits for the lock | Keep the write pending. Preserve changes to unrelated Patterns. The locked comparison still decides whether writing is safe. |
+| A refresh sees a different revision during an ordinary save | Hold the observed revision until the result identifies the writer. A match advances the baseline without conflict. A different revision, deletion or rejected write with a confirmed mismatch retains conflict recovery. Preserve working edits and history. |
+| A library change overlaps a successful save, verification, copy, Restore or Upgrade | Publish the accepted session first and check the current library against its identity. Keep the latest library and selection. Failed reads leave the revision unverified. Obsolete results cannot clear newer conflicts. |
+
+The original session comparison assigned a conflict the same request order as the pending write. Its success could advance the baseline while leaving conflict feedback in place. Delaying delivery of a completed Web Lock result reproduced this in two tabs and exposed a second issue. Publishing the returned library could erase a more recent selection from the list.
+
+In Chromium 156 a two-tab probe observed 964 of 1,000 external storage events during an outstanding request and zero between the synchronous write and delivery of its result. This fits [Web Locks §2.4](https://www.w3.org/TR/web-locks/) and [Web Storage event dispatch](https://html.spec.whatwg.org/multipage/webstorage.html#the-storage-interface). In the production workspace a second tab holding the real lock changed the library while Save waited. An unrelated entry and selection survived, and replacing the active revision required recovery. The regression tests deliberately delay the request or its result to cover both boundaries.
+
+| Selection during first Save or Save as a copy | Expected result |
+| --- | --- |
+| No intervening selection | Select the newly saved entry. |
+| The browser reports a selection change, including switching away and back | Keep that choice when the save completes so Open targets the selected Pattern. |
+
+The initial verification run timed out opening a Pattern in the SVG cancellation test before export started. A controlled delay reproduced the selection error. Save compared names and could replace a newer selection of the original name. It now compares selection identity. The keyboard regression changes entries and returns to the original one while Save is pending, then verifies Open. Additional production checks delayed Save as a copy, Restore, Upgrade and clean Save results while another tab added a Pattern. Each retained the new entry and the intended selection.
+
+Follow-up review remains uncommitted on `93fd57380b96757ab71f335d2a9e5564db65b45c` with the same working tree scope as above. This supersedes the earlier verification counts. `npm run verify` passed 218 unit tests, 91 Chromium tests, lint, build and glyph checks. The strengthened keyboard test and SVG cancellation test also passed together in a separate run. Independent spec and standards reviews have no remaining findings. The concurrency changes leave gesture handling unchanged.
+
+### Human acceptance for #59
+
+**Passed on December 16, 2026.** All manual tests in the [#59 verification checklist](https://github.com/bsul24/bead-chart-generator/issues/59#verification-for-implementation) passed. The walkthrough covered first Save and exit warnings, Swatch-only changes through reopen and backup/restore, continuous editing and Undo/Redo across autosaves, independent Import persistence, storage failures and two-tab conflict recovery.
+
+The implementation remains uncommitted on `93fd57380b96757ab71f335d2a9e5564db65b45c`. [Issue #59 remains open](https://github.com/bsul24/bead-chart-generator/issues/59#restart-checkpoint) pending explicit commit approval.

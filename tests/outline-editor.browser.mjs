@@ -2073,9 +2073,10 @@ test("native edits undo in order, including a completed stroke and a whole-Patte
   await waitForNativePaint(page, "1:3");
   // Invoke Save without moving the pointer or shifting focus to its button.
   await page.getByRole("button", { name: "Save Pattern", exact: true }).evaluate((button) => button.click());
-  await page.getByText("Saved to this browser", { exact: true }).waitFor();
+  assert.deepEqual(await storedPatterns(page), []);
   await page.keyboard.press("Escape");
   await page.mouse.up();
+  await page.getByText("Saved to this browser", { exact: true }).waitFor();
   assert.equal(await nativeColor(page, "1:3"), "Unassigned");
   const saved = JSON.parse(await (await downloadNativeBackup(page)).contents);
   assert.deepEqual(saved.pattern.paint, {});
@@ -2138,7 +2139,7 @@ test("save conflict recovery keeps history and saves subsequent edits only to th
   assert.equal(await nativeColor(page, "1:4"), "Bead Letter B");
   assert.ok(await redoNative(page).isEnabled());
 
-  await save(page).click();
+  assert.ok(await save(page).isDisabled());
   const copy = page.getByRole("button", { name: "Save as a copy", exact: true });
   await copy.waitFor();
   await failNativeWrites(page);
@@ -2726,7 +2727,7 @@ test("motif selection follows a multicolored seam component, toggles other motif
   await background.getByRole("checkbox", { name: "Bead Letter B" }).check();
   await nativeSlot(page, "1:1").click();
   assert.deepEqual(await selected(), []);
-  assert.ok(await save.isDisabled());
+  assert.ok(await save.isEnabled());
   assert.ok(await redo.isEnabled());
   assert.deepEqual(JSON.parse(await (await downloadNativeBackup(page)).contents), saved);
   await redo.click();
@@ -3403,12 +3404,10 @@ test("native Artwork retains a fitting preview when rulers overflow and requires
   await openSavedNative(other, "Wide taper");
   await other.getByLabel("Show First-Row Marker").uncheck();
   await nativeButton(other, "Save Pattern").click();
-  await nativeButton(page, "Refresh Pattern library").waitFor();
-  assert.equal(await ready.count(), 0);
-  await click("Refresh Pattern library");
+  await nativeButton(page, "Save as a copy").waitFor();
   assert.equal(await ready.count(), 0);
   await view.getByLabel("Bead height").fill("11");
-  await click("Save Pattern");
+  assert.ok(await nativeButton(page, "Save Pattern").isDisabled());
   await nativeButton(page, "Save as a copy").waitFor();
   assert.equal(await ready.count(), 0);
   await view.getByLabel("Bead height").fill("9");
@@ -3742,22 +3741,27 @@ test("native Artwork live styling fits native charts, preserves structural input
   assert.equal(await chartWidth(), "62");
 
   // A physical drag renders multiple previews before release and undoes as one edit.
+  await page.clock.install();
+  const beforeDrag = await storedPatterns(page);
   await slider.scrollIntoViewIfNeeded();
   const box = await slider.boundingBox();
   const y = box.y + box.height / 2;
   await page.mouse.move(box.x + box.width * 0.18, y);
   await page.mouse.down();
   const intermediate = await chartWidth();
+  await page.clock.fastForward(31000);
+  assert.deepEqual(await storedPatterns(page), beforeDrag);
   await page.mouse.move(box.x + box.width * 0.30, y, { steps: 5 });
   const final = await chartWidth();
   assert.notEqual(intermediate, final);
   assert.equal(await slider.inputValue(), final);
   await page.mouse.up();
-  await view.getByText(/Save to export/).waitFor();
+  await ready.waitFor();
   await click("Undo");
   assert.equal(await chartWidth(), "62");
-  await ready.waitFor();
+  await view.getByText(/Save to export/).waitFor();
   await click("Redo");
+  await ready.waitFor();
   assert.equal(await chartWidth(), final);
   await artworkMode(page).selectOption("single");
   await slider.press("ArrowLeft");
@@ -4510,5 +4514,318 @@ test("native Help scrolls at narrow widths and preserves pending Artwork setting
   assert.equal(await section.inputValue(), "2");
   assert.equal(await rows.inputValue(), "4");
   assert.ok(await nativeButton(page, "Apply settings").isEnabled());
-  assert.ok(await nativeButton(page, "Save Pattern").isDisabled());
+  assert.ok(await nativeButton(page, "Save Pattern").isEnabled());
+});
+
+const nativeLibraryKey = "bead-chart-generator:native-library";
+const storedPatterns = (page) => page.evaluate(key => JSON.parse(localStorage.getItem(key))?.patterns ?? [], nativeLibraryKey);
+const exitWarning = (page) => page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+
+async function openAutosaveFixture(t) {
+  const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+  t.after(() => context.close());
+  context.setDefaultTimeout(4000);
+  const page = await context.newPage();
+  await createNativePainting(page, url);
+  await page.clock.install();
+  const save = nativeButton(page, "Save Pattern");
+  const saved = page.getByText("Saved to this browser", { exact: true });
+  return { page, save, saved };
+}
+
+test("native autosave needs first Save and persists Swatch-only changes on schedule through Import", async (t) => {
+  const { page, save, saved } = await openAutosaveFixture(t);
+  await page.getByText("Not saved yet", { exact: true }).waitFor();
+  assert.ok(await exitWarning(page));
+  await undoNative(page).click();
+  await undoNative(page).click();
+  assert.equal(await exitWarning(page), false);
+  await redoNative(page).click();
+  await redoNative(page).click();
+  await page.clock.fastForward(60000);
+  assert.deepEqual(await storedPatterns(page), []);
+  await save.click();
+  await saved.waitFor();
+  const original = await storedPatterns(page);
+  await save.click();
+  await saved.waitFor();
+  assert.deepEqual(await storedPatterns(page), original);
+  for (const hex of ["#345", "#567"]) {
+    await page.getByLabel("Swatch hex color").fill(hex);
+    await nativeButton(page, "Update Swatch").click();
+    await page.clock.fastForward(11000);
+  }
+  await nativeButton(page, "Import workspace").click();
+  assert.ok(await exitWarning(page));
+  assert.deepEqual(await storedPatterns(page), original);
+  await page.clock.fastForward(9000);
+  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).patterns[0].pattern.swatches.B === "#556677", nativeLibraryKey);
+  await nativeButton(page, "Native Pattern editor").click();
+  await saved.waitFor();
+  assert.equal(await exitWarning(page), false);
+  await openSavedNative(page, "Canvas test");
+  const backup = await downloadNativeBackup(page);
+  assert.equal(JSON.parse(await backup.contents).pattern.swatches.B, "#556677");
+});
+
+test("native autosave retries unreadable storage without treating it as a deleted revision", async (t) => {
+  const { page, save, saved } = await openAutosaveFixture(t);
+  await save.click();
+  await saved.waitFor();
+  await nativeSlot(page, "1:4").click();
+  await page.evaluate(key => {
+    const read = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (item) {
+      if (key === item && !window.allowRead) throw new Error("Unavailable");
+      return read.call(this, item);
+    };
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+  }, nativeLibraryKey);
+  await page.getByText(/Could not verify the saved revision/).waitFor();
+  assert.equal(await nativeButton(page, "Save as a copy").count(), 0);
+  await page.clock.fastForward(31000);
+  await failNativeWrites(page);
+  await page.evaluate(() => { window.allowRead = true; });
+  await page.clock.fastForward(31000);
+  await page.getByRole("alert").filter({ hasText: "Could not save the Pattern" }).waitFor();
+  await page.evaluate(() => { window.failNativeSave = false; });
+  await page.clock.fastForward(31000);
+  await saved.waitFor();
+  assert.equal((await storedPatterns(page))[0].pattern.paint["1:4"], "B");
+  await page.evaluate(key => {
+    localStorage.removeItem(key);
+    window.dispatchEvent(new StorageEvent("storage", { key: null }));
+  }, nativeLibraryKey);
+  await nativeButton(page, "Save as a copy").waitFor();
+  await undoNative(page).click();
+  await redoNative(page).click();
+  await page.clock.fastForward(60000);
+  assert.ok(await nativeButton(page, "Save as a copy").isVisible());
+  assert.deepEqual(await storedPatterns(page), []);
+});
+
+test("native autosave serializes manual requests and waits for an active stroke", async (t) => {
+  const { page, save, saved } = await openAutosaveFixture(t);
+  await save.click();
+  await saved.waitFor();
+  await page.evaluate(async key => {
+    await new Promise(acquired => {
+      void navigator.locks.request(key, () => new Promise(release => {
+        window.releaseSave = release;
+        acquired();
+      }));
+    });
+  }, nativeLibraryKey);
+  await nativeSlot(page, "1:3").click();
+  await page.clock.fastForward(31000);
+  await page.getByText("Saving…", { exact: true }).waitFor();
+  for (const action of ["Create another Pattern", "Open saved Pattern", "Restore a backup"]) {
+    assert.ok(await nativeButton(page, action).isDisabled());
+  }
+  await undoNative(page).click();
+  assert.ok(await exitWarning(page));
+  await save.click();
+  await save.click();
+  await page.mouse.move(...await beadCenter(page, "1:5"));
+  await page.mouse.down();
+  await page.evaluate(() => window.releaseSave());
+  await page.getByText("Unsaved changes", { exact: true }).waitFor();
+  await page.clock.fastForward(31000);
+  assert.deepEqual((await storedPatterns(page))[0].pattern.paint, { "1:3": "B" });
+  await page.mouse.up();
+  await saved.waitFor();
+  assert.deepEqual((await storedPatterns(page))[0].pattern.paint, { "1:5": "B" });
+  await undoNative(page).click();
+  assert.equal(await nativeColor(page, "1:5"), "Unassigned");
+});
+
+test("native autosave retries ordinary failures, pauses for replacement and drops old deadlines", async (t) => {
+  const { page, save, saved } = await openAutosaveFixture(t);
+  const failed = page.getByText("Save failed — changes remain open", { exact: true });
+  await failNativeWrites(page);
+  await save.click();
+  await failed.waitFor();
+  await page.evaluate(() => { window.failNativeSave = false; });
+  await page.clock.fastForward(61000);
+  assert.deepEqual(await storedPatterns(page), []);
+  await save.click();
+  await saved.waitFor();
+  const original = await storedPatterns(page);
+  await nativeSlot(page, "1:4").click();
+  await nativeButton(page, "Restore a backup").click();
+  await page.clock.fastForward(31000);
+  assert.deepEqual(await storedPatterns(page), original);
+  await page.evaluate(() => { window.failNativeSave = true; });
+  await nativeButton(page, "Cancel restore").click();
+  await failed.waitFor();
+  await nativeButton(page, "Import workspace").click();
+  await page.getByRole("alert").filter({ hasText: "Could not save the Pattern" }).waitFor();
+  await page.evaluate(() => { window.failNativeSave = false; });
+  await page.clock.fastForward(31000);
+  await nativeButton(page, "Native Pattern editor").click();
+  await saved.waitFor();
+  const recovered = await storedPatterns(page);
+  assert.equal(recovered[0].pattern.paint["1:4"], "B");
+  await nativeSlot(page, "1:5").click();
+  await nativeButton(page, "Create another Pattern").click();
+  await page.clock.fastForward(31000);
+  await page.getByLabel("Pattern name").fill("Replacement");
+  await nativeButton(page, "Create Pattern").click();
+  await page.clock.fastForward(31000);
+  assert.deepEqual(await storedPatterns(page), recovered);
+  assert.equal(await exitWarning(page), false);
+});
+
+test("native autosave never retargets a reviewed Restore after a concurrent edit", async (t) => {
+  const { page, save, saved } = await openAutosaveFixture(t);
+  await save.click();
+  await saved.waitFor();
+  const backup = JSON.parse(await (await downloadNativeBackup(page)).contents);
+  await nativeButton(page, "Restore a backup").click();
+  await chooseNativeBackup(page, backup);
+  const replace = nativeButton(page, "Replace saved Pattern");
+  await replace.waitFor();
+  await page.evaluate(key => {
+    const library = JSON.parse(localStorage.getItem(key));
+    library.patterns[0].revision = "other-tab";
+    library.patterns[0].pattern.paint["1:4"] = "A";
+    localStorage.setItem(key, JSON.stringify(library));
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+  }, nativeLibraryKey);
+  await replace.click();
+  await page.getByText(/Review the current restore options/).waitFor();
+  assert.equal((await storedPatterns(page))[0].revision, "other-tab");
+  await nativeButton(page, "Cancel restore").click();
+  await nativeButton(page, "Save as a copy").waitFor();
+});
+
+test("native autosave waits for stroke cancellation and verifies a queued clean Save", async (t) => {
+  const { page, save, saved } = await openAutosaveFixture(t);
+  await save.click();
+  await saved.waitFor();
+  const original = await storedPatterns(page);
+  await nativeSlot(page, "1:3").click();
+  await page.mouse.move(...await beadCenter(page, "1:5"));
+  await page.mouse.down();
+  await page.clock.fastForward(31000);
+  assert.deepEqual(await storedPatterns(page), original);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await saved.waitFor();
+  assert.deepEqual((await storedPatterns(page))[0].pattern.paint, { "1:3": "B" });
+
+  await page.mouse.move(...await beadCenter(page, "1:6"));
+  await page.mouse.down();
+  await save.evaluate(button => button.click());
+  await page.evaluate(key => localStorage.removeItem(key), nativeLibraryKey);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await nativeButton(page, "Save as a copy").waitFor();
+  assert.deepEqual(await storedPatterns(page), []);
+});
+
+// Control the boundary on either side of one real Web Lock request. The
+// library write and the other tab's storage event both use the browser.
+async function holdNativeSave(page, phase) {
+  await page.evaluate(({ key, phase }) => {
+    const request = navigator.locks.request.bind(navigator.locks);
+    navigator.locks.request = async (name, ...args) => {
+      if (name !== key) return request(name, ...args);
+      navigator.locks.request = request;
+      const wait = () => new Promise(resolve => { window.resumeSave = resolve; });
+      if (phase === "before write") await wait();
+      const result = await request(name, ...args);
+      if (phase === "after write") await wait();
+      return result;
+    };
+  }, { key: nativeLibraryKey, phase });
+}
+
+for (const phase of ["before write", "after write"]) {
+  test(`a library refresh ${phase} keeps our revision and another tab's Pattern`, async (t) => {
+    const { page, save, saved } = await openAutosaveFixture(t);
+    await save.click();
+    await saved.waitFor();
+    const other = await page.context().newPage();
+    await createNativePainting(other, url, "Other Pattern");
+    await holdNativeSave(page, phase);
+    await nativeSlot(page, "1:3").click();
+    await page.clock.fastForward(31000);
+    await page.waitForFunction(() => !!window.resumeSave);
+    await nativeSlot(page, "1:4").click();
+    await nativeButton(other, "Save Pattern").click();
+    const library = page.getByLabel("Saved Pattern", { exact: true });
+    await library.selectOption("Other Pattern");
+    await page.evaluate(() => window.resumeSave());
+    await page.getByText("Saving…", { exact: true }).waitFor({ state: "hidden" });
+    assert.equal(await nativeButton(page, "Save as a copy").count(), 0);
+    assert.equal(await library.inputValue(), "Other Pattern");
+    await page.clock.fastForward(31000);
+    await saved.waitFor();
+    const patterns = await storedPatterns(page);
+    assert.deepEqual(patterns[0].pattern.paint, { "1:3": "B", "1:4": "B" });
+    assert.equal(patterns[1].pattern.name, "Other Pattern");
+  });
+}
+
+test("a second tab replacing our new revision before delivery still requires Save as a copy", async (t) => {
+  const { page, save, saved } = await openAutosaveFixture(t);
+  await save.click();
+  await saved.waitFor();
+  await holdNativeSave(page, "after write");
+  await nativeSlot(page, "1:3").click();
+  await save.click();
+  await page.waitForFunction(() => !!window.resumeSave);
+  const other = await page.context().newPage();
+  await other.goto(url);
+  await nativeButton(other, "Native Pattern editor").click();
+  await openSavedNative(other, "Canvas test");
+  await nativeSlot(other, "1:5").click();
+  await page.evaluate(key => {
+    window.sawExternalSave = new Promise(resolve => {
+      window.addEventListener("storage", event => {
+        if (event.key === key) resolve();
+      });
+    });
+  }, nativeLibraryKey);
+  await nativeButton(other, "Save Pattern").click();
+  await page.evaluate(() => window.sawExternalSave);
+  await page.evaluate(() => window.resumeSave());
+  await nativeButton(page, "Save as a copy").waitFor();
+  await nativeSlot(page, "1:4").click();
+  await page.clock.fastForward(31000);
+  const [original] = await storedPatterns(page);
+  assert.deepEqual(original.pattern.paint, { "1:3": "B", "1:5": "A" });
+  await nativeButton(page, "Save as a copy").click();
+  await saved.waitFor();
+  const [unchanged, copy] = await storedPatterns(page);
+  assert.deepEqual(unchanged, original);
+  assert.deepEqual(copy.pattern.paint, { "1:3": "B", "1:4": "B" });
+});
+
+test("reselecting the previous Pattern during first Save keeps it selected for Open", async (t) => {
+  const { page, save, saved } = await openAutosaveFixture(t);
+  await save.click();
+  await saved.waitFor();
+  const other = await page.context().newPage();
+  await createNativePainting(other, url, "Second Pattern");
+  await nativeButton(other, "Save Pattern").click();
+  const library = page.getByLabel("Saved Pattern", { exact: true });
+  await library.locator('option[value="Second Pattern"]').waitFor({ state: "attached" });
+  await nativeButton(page, "Create another Pattern").click();
+  await page.getByLabel("Pattern name").fill("Another design");
+  await nativeButton(page, "Create Pattern").click();
+  assert.equal(await library.inputValue(), "Canvas test");
+  await holdNativeSave(page, "after write");
+  await save.click();
+  await page.waitForFunction(() => !!window.resumeSave);
+  await library.press("ArrowDown");
+  assert.equal(await library.inputValue(), "Second Pattern");
+  await library.press("ArrowUp");
+  assert.equal(await library.inputValue(), "Canvas test");
+  await page.evaluate(() => window.resumeSave());
+  await saved.waitFor();
+  assert.equal(await library.inputValue(), "Canvas test");
+  await nativeButton(page, "Open saved Pattern").click();
+  await page.getByRole("heading", { name: "Canvas test", exact: true }).waitFor();
 });

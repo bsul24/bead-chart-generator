@@ -10,6 +10,7 @@ type HistoryEntry = {
 
 export type NativeEditingSession = Readonly<{
   id: number;
+  initial: NativePattern;
   pattern: NativePattern;
   beadAssignmentRevision: number;
   saved?: SavedNativePattern;
@@ -18,12 +19,13 @@ export type NativeEditingSession = Readonly<{
   saveIdentity: symbol;
   lastSaveRequest: number;
   acceptedSave: number;
+  pendingReplacement?: { observedRevision?: string };
   saveFeedback?: { request: number; copy: boolean; error?: "conflict" | "write" };
   canSaveCopy: boolean;
 }>;
 
 export function createNativeEditingSession(id: number, pattern: NativePattern, saved?: SavedNativePattern): NativeEditingSession {
-  return { id, pattern, beadAssignmentRevision: 0, saved, saveIdentity: Symbol(), lastSaveRequest: 0, acceptedSave: 0, canSaveCopy: false };
+  return { id, initial: pattern, pattern, beadAssignmentRevision: 0, saved, saveIdentity: Symbol(), lastSaveRequest: 0, acceptedSave: 0, canSaveCopy: false };
 }
 
 function sameAssignments(a: NativePattern["swatches"], b: NativePattern["swatches"]) {
@@ -48,7 +50,7 @@ function sameDesignSettings(a: NativePattern, b: NativePattern) {
     sameAssignments(a.swatches, b.swatches);
 }
 
-function sameDesign(a: NativePattern, b: NativePattern) {
+export function sameDesign(a: NativePattern, b: NativePattern) {
   return a === b || (sameDesignSettings(a, b) && sameBeadAssignments(a, b));
 }
 
@@ -58,10 +60,38 @@ function committedPatternFields(
   sameBeads = sameBeadAssignments(session.pattern, pattern),
 ) {
   return {
+    saveFeedback: feedbackForDesign(session, pattern),
     pattern,
     // Undo and Redo also advance this revision, so old selections cannot reappear.
     beadAssignmentRevision: session.beadAssignmentRevision + Number(!sameBeads),
   };
+}
+
+function feedbackForDesign(session: NativeEditingSession, pattern: NativePattern) {
+  if (session.saveFeedback?.error === "write" && !session.canSaveCopy &&
+    session.saved && sameDesign(pattern, session.saved.pattern)) {
+    // Keep the request order so an older completion cannot restore stale feedback.
+    return { ...session.saveFeedback, error: undefined };
+  }
+  return session.saveFeedback;
+}
+
+export function verifyNativeRevision(session: NativeEditingSession, stored?: SavedNativePattern): NativeEditingSession {
+  if (!session.saved || session.canSaveCopy || stored?.revision === session.saved.revision) return session;
+  // A refresh can see the write before its result identifies the new revision.
+  // Deletion or two different new revisions cannot be explained by this one write.
+  const pending = session.pendingReplacement;
+  if (pending && stored && (!pending.observedRevision || pending.observedRevision === stored.revision)) {
+    return { ...session, pendingReplacement: { observedRevision: stored.revision } };
+  }
+  return {
+    ...session, canSaveCopy: true,
+    saveFeedback: { request: session.lastSaveRequest, copy: false, error: "conflict" },
+  };
+}
+
+export function hasNativeWorkAtRisk({ pattern, saved, initial }: NativeEditingSession, pending?: NativePattern) {
+  return !sameDesign(pattern, saved?.pattern ?? initial) || Boolean(pending && !sameDesign(pattern, pending));
 }
 
 export function isNativeSessionDirty({ pattern, saved }: NativeEditingSession) {
@@ -138,12 +168,12 @@ type NativeSaveRequest = Readonly<{
   copy: boolean;
 }>;
 
-type NativeSaveResult = { saved: SavedNativePattern } | { error: "conflict" | "write" };
+type NativeSaveResult = { saved: SavedNativePattern } | { error: "conflict" | "write" | "read" };
 
 export function beginNativeSave(session: NativeEditingSession, copy = false): [NativeEditingSession, NativeSaveRequest] {
   const order = session.lastSaveRequest + 1;
   return [
-    { ...session, lastSaveRequest: order },
+    { ...session, lastSaveRequest: order, pendingReplacement: !copy && session.saved && isNativeSessionDirty(session) ? {} : undefined },
     { identity: session.saveIdentity, order, pattern: session.pattern, replace: copy ? undefined : session.saved, copy },
   ];
 }
@@ -154,26 +184,30 @@ export function completeNativeSave(
   result: NativeSaveResult,
 ): NativeEditingSession {
   if (request.identity !== session.saveIdentity) return session;
-  const error = "error" in result ? result.error : undefined;
-  let updated = session;
+  const pending = request.order === session.lastSaveRequest ? session.pendingReplacement : undefined;
+  const observed = pending?.observedRevision;
+  const mismatch = observed !== undefined && (!("saved" in result) || observed !== result.saved.revision);
+  const error = mismatch ? "conflict" : "error" in result ? result.error : undefined;
+  let updated = pending ? { ...session, pendingReplacement: undefined } : session;
 
   // A newer failure controls feedback but does not supersede a successful write.
   if ("saved" in result && request.order > session.acceptedSave) {
     const name = request.copy ? result.saved.pattern.name : request.pattern.name;
     updated = {
-      ...session,
+      ...updated,
       pattern: withName(session.pattern, name),
       saved: { ...result.saved, pattern: withName(request.pattern, name) },
       acceptedSave: request.order,
       saveIdentity: request.copy ? Symbol() : session.saveIdentity,
     };
   }
-  if (request.order > (session.saveFeedback?.request ?? 0)) {
+  if (error !== "read" && request.order > (session.saveFeedback?.request ?? 0)) {
     updated = {
       ...updated,
       saveFeedback: { request: request.order, copy: request.copy, error },
       canSaveCopy: error === "conflict" || (error === "write" && session.canSaveCopy),
     };
   }
-  return updated;
+  const feedback = feedbackForDesign(updated, updated.pattern);
+  return feedback === updated.saveFeedback ? updated : { ...updated, saveFeedback: feedback };
 }
