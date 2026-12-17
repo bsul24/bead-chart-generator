@@ -45,7 +45,7 @@ The short-fixture experiment originally left the glyph’s identity open. The #5
 | Property | Implementation |
 | --- | --- |
 | Identity and ownership | Append `38:96` to the ordered slots of Design Row 38. Keep all existing IDs and the First-Row Marker at `1:2`. The corrected geometry contains 3,624 positions across 38 Design Rows. |
-| Placement | Version 2 saves `terminalPlacement: { id: "38:96", latticeRow: 39, latticeSlot: 95 }`. The unshifted center is approximately 0.29 horizontal pitch right and one row pitch below `38:95`. The editor projects it with the regular lattice and includes its center in the bounds. The regular Row 38 run has 95 slots. |
+| Placement | Version 2 saves `terminalPlacement: { id: "38:96", latticeRow: 39, latticeSlot: 95 }`. Relative to `38:95`, Test B displays the unshifted center about 0.29 column right and one band down. The [approved Designer projection](#round-five--visual-preview-placement) displays it one-third column right and one band down. The editor projects it with the regular lattice and includes its center in the bounds. The regular Row 38 run has 95 slots. |
 | Structural role and color | The terminal is an ordinary paintable bead. Slot `38:95` borders the last Skipped Stitch and retains its Indicator Bead role. Native Patterns store the terminal’s Swatch by its own ID. Linked color edits include it with the rest of the group. Blank Patterns and upgraded copies start with an unassigned terminal. |
 | Traversal | Emit `38:96` once, after `38:95`, as physical bead 72 of Row 38 and position 3,564 in canonical Pattern traversal. It is the first bead worked within Row 38. In Karli’s final pre-strung batch, she strings Rows 38 through 35 and starts crocheting at the end of Row 35. [Confirmed Worksheet workflow](prototypes/native-artwork-45.md#confirmed-workflow) |
 | Artwork and quantities | The normalized coordinates, canonical Stringing Rows and Stringing Quantities are available from the same saved design. #45 uses them for the Visual Preview and Stringing Charts. An unassigned terminal is visible in the editor, and final native export requires its Swatch under ADR 0002. |
@@ -54,9 +54,9 @@ The right corner has four unique Indicator Beads at Slots 80, 85, 90 and 95. The
 
 ## Seam Offset and connected fill
 
-The editor uses the Test B projection. For a one-based lattice row `r` and slot `s`, let `i = r - 1` and let `w` be 1 when `s <= cut` and 0 otherwise. The display band is `i + w`. The horizontal bead center, in units of bead pitch, is `s - 1 - cut + 95*w + (4.8*(i % 3) - 2.1*floor(i/3) + 4.8*w)/16.55`. The display band pitch is `19.67/16.55` times the horizontal pitch. The slider uses cuts 0–94. Tests also cover reference cut 95. [Projection](../src/lib/native-spatial-map.ts) · [Test B prototype](prototypes/native-authoring-geometry.html#L206)
+The production baseline at #60 approval uses the Test B projection. [Round five](#round-five--visual-preview-placement) supersedes its display pitch, drift and rectangular targeting. The measured lattice remains the basis for canonical contacts. For a one-based lattice row `r` and slot `s`, let `i = r - 1` and let `w` be 1 when `s <= cut` and 0 otherwise. The display band is `i + w`. The horizontal bead center, in units of bead pitch, is `s - 1 - cut + 95*w + (4.8*(i % 3) - 2.1*floor(i/3) + 4.8*w)/16.55`. The display band pitch is `19.67/16.55` times the horizontal pitch. The slider uses cuts 0–94. Tests also cover reference cut 95. [Projection](../src/lib/native-spatial-map.ts) · [Test B prototype](prototypes/native-authoring-geometry.html#L206)
 
-The view projects each position once and keeps its canonical ID through painting and keyboard navigation. A display band can contain runs owned by two Design Rows. Its gutter lists the contributing Design Rows in visible order. The drag hit map groups cells by projected band and run, with current viewport clipping and scroll position. A stroke previews once per frame and commits on release. Changes to the projection or cell size cancel an active stroke. Some version 1 backups contain different compensation phases. Where the measured offsets would overlap their cells, the editor moves the later display run enough to keep the hit areas usable.
+The view projects each position once and keeps its canonical ID through painting and keyboard navigation. A display band can contain runs owned by two Design Rows. Its gutter lists the contributing Design Rows in visible order. The baseline drag hit map groups cells by projected band and run, with current viewport clipping and scroll position. A stroke previews once per frame and commits on release. Changes to the projection or cell size cancel an active stroke. Some version 1 backups contain different compensation phases. Where the measured offsets would overlap their cells, the editor moves the later display run enough to keep the hit areas usable.
 
 Connected fill uses contacts from the normalized lattice and the join between regular lattice edges. For the join, the wrap translation moves the regular lattice one band down and one circumference plus the wrapped stagger to the right. This calculation precedes any display spacing adjustment for alternate compensation phases. Fill follows `1:96` to `2:95` and reaches `2:1` through contacts such as `1:1`. [Fill](../src/lib/native-pattern.ts) · [Stringing Quantities](../src/lib/native-artwork.ts) · [Structure and view decision](adr/0001-separate-crochet-structure-from-color-and-view.md)
 
@@ -203,3 +203,92 @@ Base SHA `382c04557dab25a983f7dd96512f6f0ba8710e77`. The working tree was clean 
 The working tree contains the uncommitted implementation and review fixes. Spec review led to one Duplicate eligibility query for the button and arming transition. Standards review clarified the preview type and the restoration lifecycle. Follow-up review checked selection and cancellation across paint, fill, linked recoloring, Undo and Redo, saves, session replacement, and view changes.
 
 The focused run passed 20 tests across the transition, session, and placement modules. `npm run verify` passed 184 unit tests, 58 Chromium regressions, lint, the production build, and the glyph check. Both full benchmark runs and the filtered repeats passed. The runner also rejected an unknown workload name with the available names in the error. Spec and standards follow-up found no open implementation findings. The changes are ready for human review. [Benchmark results](interaction-benchmark.md#issue-67-selection-transition-comparison)
+
+## Designer bead placement and targeting
+
+### Round five · Visual Preview placement
+
+**Karli approved round five for [#60](https://github.com/bsul24/bead-chart-generator/issues/60).** The interlocking edges depend on the placement and rotation together. Use the [default Visual Preview layout](prototypes/native-artwork-45.md#round-four--rotated-rectangles) in the Designer. This supersedes the [Test B display projection](#seam-offset-and-connected-fill), the fixed rectangular hit cells and [rounds one through four](#superseded-designer-comparisons).
+
+Center an upright 8.43364 × 12.74252 rectangle with corner radius 0.75 on each projected position. Rotate 31.2° clockwise about its center, top leaning right. Ordinary colored faces have no outline. Keep horizontal pitch 10, vertical pitch 11 and the exact 10/3 stagger in the same units. Scale all dimensions together at each Cell size. Use the [approved defaults](../src/lib/native-artwork-settings.ts) independently of custom Artwork settings. The [print renderer](../src/lib/native-visual-preview.ts), lettering, rulers and exported files stay unchanged.
+
+For the pilot, let `r, s` be the one-based lattice row and slot, `cut` the Seam Offset and `w` equal 1 when `s <= cut`, otherwise 0. Measure centers relative to the unshifted first center, before viewport translation and uniform scaling.
+
+```text
+band = r - 1 + w
+phase = band % 3
+wrap = w * (95 + (phase == 0 ? 1 : 0))
+x = 10 * (s - 1 - cut + wrap) + phase * (10 / 3)
+y = 11 * band
+```
+
+At zero offset the phase cycles 0, ⅓, ⅔ column without drift. Keep full precision. The wrapped prefix moves down one band and continues that band's phase. The extra column at the reset accounts for Spiral Compensation. Retain distinct, reachable positions for alternate legacy compensation phases. The Terminal Bead uses lattice position (39, 95) and remains `38:96`.
+
+Only screen placement, input mapping and overlay drawing change. Preserve explicit saved geometry, IDs, roles, linked coloring, canonical contacts, connected fill, motif membership and validation, history, traversal and quantities. Keep the [structure/view boundary](adr/0001-separate-crochet-structure-from-color-and-view.md) and [saved geometry](adr/0003-preserve-explicit-native-pattern-geometry.md). Visible neighbors do not establish physical contact.
+
+| Event | Expected behavior |
+| --- | --- |
+| Open, restore or switch Pattern | Derive the view from the current geometry, Seam Offset and cell size. Discard stale targets and previews. Show assigned faces, unassigned dots, locked hollow Skipped Stitches, Indicator Beads, the Terminal Bead and First-Row Marker. Keep labels, guide, focus and selection legible. |
+| Click, touch, paint or select | Resolve the rotated face by ID, including tips crossing a band or column edge. Use the same boundary for interpolated samples during capture. Gaps and locked positions receive no paint. Respect the gutter, clipping and current scroll. Arrow keys follow projected neighbors and skip locked positions. |
+| Shift the seam, resize or scroll | Reproject or remeasure as needed. Cancel gestures invalidated by projection or size changes and clear stale overlays. Preserve committed paint and selected IDs. Scroll updates viewport targeting and overlay alignment. View changes add no history. |
+| Move or duplicate | Snap the translated anchor against the same rotated lattice. Draw the actual footprint, overwrite, blocked and clipped cues on those faces. Preview and release must agree on the canonical destination IDs. Apply [motif rules](native-authoring-discovery.md#placement). A valid change is one history action. Cancellation or rejection leaves paint and history intact. |
+
+### Superseded Designer comparisons
+
+The first two rounds explored silhouette and packing inside or across fixed cells. The third tried horizontal rectangles. The fourth restored upright faces but kept the old stagger. None reproduced the approved interlock. Local evidence in `docs/prototypes/` includes `bead-face-prototype.png` and `bead-face-round-2.png` through `bead-face-round-4.png`. These trials no longer define acceptance criteria.
+
+### Round five verification
+
+The 6× comparison used synthetic Design Rows 11–19, Slots 2–10 at Seam Offset 0. The left panel isolated the original SVG rectangles without letters. The right rendered the Designer's projected bands and slots. Both panels kept the same initial paint while the separate editable copy changed.
+
+- Chromium compared all 81 faces by Position ID. Fills and dimensions matched. The maximum difference across the frame-relative screen transform components was below 0.00003 at 6×. All 3,564 projected physical centers at offset zero matched the SVG within 0.000000000001 layout units. All 95 offsets retained 3,624 IDs, continuous band spacing and the expected third-column phase.
+- A later row initially intercepted tips from above. Made the rows transparent to pointer input and tested the SVG faces directly. Center and four off-center probes passed at Small through Extra large and offsets 0, 1 and 94. At offset 1 a projecting tip painted 21:11 without affecting 21:12, a drag painted 21:12–16 and keyboard navigation skipped 35:35. Gaps between faces are inactive.
+- In development Chromium at 1320 × 870, Large and offset 0, dragged 41 selected beads from `5:6` toward `5:15` in 18 pointer moves after one warmup. Move times were 328/346/329 ms, with 12 overwrites and all 41 selected after Escape. A separate drop verified both colors and selection. A diagonal move from 5:6 landed on 8:15 at offsets 0, 1 and 94.
+
+### Issue 60 restart checkpoint
+
+- **Approved, ready for implementation.** [#60](https://github.com/bsul24/bead-chart-generator/issues/60) · [Decision](#round-five--visual-preview-placement) · [Superseded trials](#superseded-designer-comparisons) · [Prototype results](#round-five-verification).
+- Base `d0d537aa1db8ec6d906fabce8398f57a6c6ebc7b` on `main`. Uncommitted changes in this spec, `docs/native-authoring-discovery.md` and `docs/prototypes/native-artwork-45.md`. No production changes or staged files.
+- The local primary source is untracked in `docs/prototypes/`. Run `node docs/prototypes/bead-face-prototype.mjs` and open [the comparison](http://127.0.0.1:5160/). Keep the runner, companion JSX and CSS, `preview-face.jsx` and all five synthetic sheets including `bead-face-round-5.png` together. No branch capture or commit has been authorized. Keep this throwaway code out of production. Private references stay local.
+- The focused Chromium checks above passed after correcting tip interception. The development drag sample is a smoke check. Next capture the unchanged baseline with the [#53 benchmark](interaction-benchmark.md), then pin projection and hit behavior in regression tests. Check the same diagonal move at offsets 0, 1 and 94, all sizes, linked paint, alternate legacy layouts, duplication and history. Update obsolete presentation expectations while keeping canonical assertions. Run `npm run verify` and repeat affected benchmarks on the same machine in development and production. Review the uncommitted implementation at normal editing sizes before seeking commit approval.
+
+### Issue 60 implementation checkpoint
+
+Base `d0d537aa1db8ec6d906fabce8398f57a6c6ebc7b`, branch `feat/60-slanted-designer-beads`. Uncommitted source, browser and projection tests, benchmark checks and documentation include the three original handoff edits. [Approved placement and transitions](#round-five--visual-preview-placement) · [Superseded comparisons](#superseded-designer-comparisons) · [Issue #60](https://github.com/bsul24/bead-chart-generator/issues/60). The local prototype files mentioned in the approval checkpoint were absent in this checkout. The regression uses the default Visual Preview renderer directly.
+
+At 1366 × 900 and Standard size, checked the labels, guide, taper, marker, empty positions and an 84-bead move. Chromium matched the 81 enlarged faces and landed the 41-bead diamond at all three cuts. Review caught a legacy run shift that sent a drop on 1:2 to 1:3. The new test verifies both directions. Also checked move and duplicate, blocked and clipped drops, selection contrast, marker focus, primary touch ownership, canceled touches and changes to Cell size and Seam Offset.
+
+Final `npm run verify` passed 220 unit tests, 94 Chromium tests, lint, production build and the glyph check. The all-center comparison covers all 3,564 physical beads, and the offset sweep retains all 3,624 positions. The first clipping optimization left visible tips outside the browser hit area. Padded runs fixed the regression at all four sizes. Independent standards and spec reviews found no remaining issues after the fix. [Interaction results](interaction-benchmark.md#issue-60-slanted-designer-beads) cover all nine workloads in development and production. Review the slower Seam Offset, selection and paint durations during human acceptance. No commit, push or issue closure. Next step is human review and commit approval.
+
+### Issue 60 touch follow-up
+
+Base `d0d537aa1db8ec6d906fabce8398f57a6c6ebc7b`. The round-five implementation remains uncommitted. Chromium reproduced the report at Extra large and Seam Offset 94. At the upper-right tip of `21:30`, the actual contact hits that face while Chromium targets `21:31` for default focus and scrolling. Center drags pass for Move and Duplicate. Tip drags capture on `21:30` and then receive `pointercancel`. [Issue #60](https://github.com/bsul24/bead-chart-generator/issues/60)
+
+| Event | Transition and visible result |
+| --- | --- |
+| Activate a face by touch | Resolve the original contact and focus that position for the same activation that paints, fills, or selects it. |
+| Drag an eligible selected face | The active contact owns the gesture from center or tip. Move and Duplicate preview the translated selection and commit the landing on release. Touches starting outside an eligible selection can still scroll. |
+| Cancel or invalidate the contact | Clear the gesture and preview. Preserve assignments, selection and Duplicate arming for retry. |
+
+The Chromium regressions use Playwright's touchscreen for the tap and Chromium's touch input protocol for the drag. The drag sends six moves from `21:30` toward `21:36`. It checks the preview, the landed selection and the assignments at both ends. The Duplicate tip case also checks cancellation, retry and scrolling from an unselected bead. [Browser regressions](../tests/outline-editor.browser.mjs)
+
+In development on Ubuntu 24.04 WSL2, Core i7-8700K, Node 24.18.0, Vite 8.3.8 and Chromium 156.0.8078.4 at 1150 × 900, a before-and-after trace measured pointerdown to pointerup or pointercancel. Each cell reports one gesture. Durations include input dispatch and the preview check and serve as a correctness smoke check.
+
+| Gesture | Before | After |
+| --- | --- | --- |
+| Move from center | 138 ms, landed | 201 ms, landed |
+| Move from tip | 38 ms, canceled | 282 ms, landed |
+| Duplicate from center | 150 ms, landed | 214 ms, landed |
+| Duplicate from tip | 51 ms, canceled | 283 ms, landed |
+
+The touch fix and regressions are uncommitted on `feat/60-slanted-designer-beads`. Review checked gesture ownership, touch cancellation, selection and color assignments on release, and ordinary panning outside the selection. `npm run verify` passed 220 unit tests, 101 Chromium tests, lint, the production build and the glyph check. The next step is human review of the working tree.
+
+### Issue 60 adjacent tip panning
+
+With `21:30` selected at Extra large and Seam Offset 94, a contact on the upper-right tip of unselected `21:29` should pan. Keep the selected footprint, assignments, and any armed Duplicate while the browser scrolls. A contact on the selected face still owns its Move or Duplicate gesture through release or cancellation. Tap activation still uses the original face for painting and focus. [Issue #60](https://github.com/bsul24/bead-chart-generator/issues/60)
+
+The browser retargets the touch to `21:30` even though a point hit test returns `21:29`. The selected bead's `touch-action: none` prevented scrolling with no canceled `touchmove` events and room to pan. Removed that declaration. The active motif drag still prevents panning through the touchmove handler when the original contact resolves to a selected bead.
+
+A development Chromium trace on the same host and viewport as the preceding touch check sent six 30 px horizontal moves. Before the change, scrollLeft stayed at 458 through release and the scroll assertion timed out. After the change, the first scroll updated scrollLeft to 473 about 59 ms after pointerdown. The completed pan retained the selection and both bead assignments. Timing reflects one gesture per build. [Browser regression](../tests/outline-editor.browser.mjs)
+
+The CSS change and browser regression remain uncommitted on `feat/60-slanted-designer-beads` at base `d0d537aa1db8ec6d906fabce8398f57a6c6ebc7b`. The focused run passed 13 Chromium tests, including the adjacent tip pan, tap focus, center and tip Move and Duplicate, cancellation and retry, and related placement checks. All 220 unit tests, lint, the production build and the glyph check passed. The working tree is ready for human review.

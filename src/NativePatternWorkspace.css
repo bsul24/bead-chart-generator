@@ -166,6 +166,7 @@
 }
 
 .native-design-band {
+  pointer-events: none;
   position: relative;
   display: flex;
   align-items: center;
@@ -173,6 +174,7 @@
 }
 
 .native-row-number {
+  pointer-events: auto;
   position: sticky;
   left: 0;
   z-index: 2;
@@ -191,6 +193,11 @@
 }
 
 .native-design-slots {
+  /* Bound browser hit testing to nearby runs, leaving space for rotated tips. */
+  overflow: clip;
+  --tip-space: calc(0.4 * var(--bead-pitch));
+  padding: var(--tip-space);
+  margin-inline: calc(-1 * var(--tip-space));
   position: absolute;
   display: flex;
   left: var(--row-gutter);
@@ -224,70 +231,99 @@
   background: transparent;
 }
 
-/* Fill the full cell for hit testing while keeping the visible bead rounded. */
-.native-slot::before {
+/* Only the rotated face accepts input, even where it crosses another band. */
+.native-slot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: var(--bead-fill, transparent);
+}
+
+.native-slot rect:first-child {
+  pointer-events: fill;
+}
+
+.native-unassigned svg {
+  stroke: #a9bdb3;
+  stroke-width: 0.55;
+}
+
+.native-unassigned::before {
   content: "";
   position: absolute;
-  inset: calc(0.0095 * var(--bead-pitch)) 0;
-  border: 1px solid #a9bdb3;
-  border-radius: 0.22rem;
+  inset: 0;
+  background: radial-gradient(circle, #80958a 1px, transparent 1.5px);
   pointer-events: none;
 }
 
-.native-bead::before {
-  background: var(--bead-fill);
+.native-skipped svg {
+  stroke: #667e73;
+  stroke-width: 0.9;
+}
+
+.native-indicator svg {
+  stroke: #233c34;
+  stroke-width: 1.25;
+  stroke-dasharray: 2 0.7;
+}
+
+.native-marker svg {
+  stroke: #0d6c56;
+  stroke-width: 1.5;
 }
 
 .native-editor .native-bead:focus-visible {
   outline: none;
 }
 
-.native-bead:hover::before,
-.native-bead:focus-visible::before {
-  outline: 2px solid #0d6c56;
-  outline-offset: -1px;
+.native-bead:hover rect:first-child,
+.native-unassigned:focus rect:first-child {
+  stroke: #0d6c56;
+  stroke-width: 1.5;
 }
 
-.native-unassigned::before {
-  background-image: radial-gradient(circle, #80958a 1px, transparent 1.5px);
+.native-bead:not([aria-pressed="true"]) .native-selection {
+  display: none;
 }
 
-.native-indicator::before {
-  border: 2px double #233c34;
+.native-selection {
+  fill: none;
+  stroke: #25217a;
+  stroke-width: 1.3;
+  stroke-dasharray: none;
 }
 
-.native-marker::before {
-  border: 2px solid #0d6c56;
+/* The outer rim contrasts with the inset ring on dark Swatches. */
+.native-bead[aria-pressed="true"] rect:first-child {
+  stroke: white;
+  stroke-width: 1.3;
 }
 
-.native-bead[aria-pressed="true"]::after {
+.native-marker[aria-pressed="true"] rect:first-child {
+  stroke: #0d6c56;
+}
+
+.native-marker[aria-pressed="true"] .native-selection {
+  stroke: white;
+  filter: drop-shadow(0 0 0.6px #25217a);
+}
+
+.native-bead:focus-visible::after {
   content: "";
   position: absolute;
-  inset: 0;
-  box-shadow: inset 0 0 0 2px #25217a, inset 0 0 0 3px #fff;
-  border-radius: 0.22rem;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: 35%;
+  aspect-ratio: 1;
+  border: 1px solid white;
+  border-radius: 50%;
+  background: #132e26;
   pointer-events: none;
 }
 
 .native-editor .native-canvas[data-tool="select"] .native-bead[aria-pressed="true"] {
   cursor: grab;
-  touch-action: none;
-}
-
-.native-bead[aria-pressed="true"]:focus-visible::after {
-  outline: 2px dashed #fff;
-  outline-offset: -2px;
-}
-
-.native-marker[aria-pressed="true"]::after {
-  inset: 2.5px;
-  box-shadow: inset 0 0 0 1px #25217a, inset 0 0 0 2px #fff;
-  border-radius: 0.14rem;
-}
-
-.native-skipped::before {
-  inset: calc(0.12 * var(--bead-pitch));
-  border-color: #667e73;
 }
 
 .native-library {
@@ -311,11 +347,6 @@
 
 .native-navigation {
   margin-block: 1rem;
-}
-
-.native-editor .native-unassigned:focus::before {
-  outline: 3px solid #0d6c56;
-  outline-offset: 1px;
 }
 
 .native-artwork {

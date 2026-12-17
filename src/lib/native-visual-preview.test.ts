@@ -3,7 +3,7 @@ import { deriveNativeArtwork } from "./native-artwork";
 import { readNativeArtworkSettings } from "./native-artwork-settings";
 import { createPilotPattern, fillNativePattern, setNativeSwatch } from "./native-pattern";
 import { legacyPilotPatternGeometry } from "./pilot-pattern-geometry";
-import { projectNativeDesign } from "./native-spatial-map";
+import { nativeBandPitch, projectNativeDesign } from "./native-spatial-map";
 import { renderNativeVisualPreviewSvg } from "./native-visual-preview";
 
 const filled = fillNativePattern(setNativeSwatch(createPilotPattern("Synthetic"), "A", "#123"), "A");
@@ -111,4 +111,23 @@ test("trailing Skipped Stitches cannot push a ruler endpoint outside the frame",
   const geometry = { ...legacyPilotPatternGeometry, dimensions, designRows };
   const artwork = deriveNativeArtwork({ ...createPilotPattern("Wide taper"), geometry });
   expect(() => renderNativeVisualPreviewSvg(artwork, settings)).toThrow(/frame/);
+});
+
+test("every physical Designer center at zero Seam Offset matches the default Visual Preview", () => {
+  const svg = renderNativeVisualPreviewSvg(deriveNativeArtwork(filled), settings);
+  const centers = new Map<string, number[]>();
+  for (const [, id, x, y] of svg.matchAll(/<rect data-position-id="([^"]+)"[^>]+translate\((\S+) ([^)]+)\)/g)) {
+    centers.set(id, [Number(x), Number(y)]);
+  }
+  expect(centers.size).toBe(3564);
+  for (const { index, slots } of projectNativeDesign(filled.geometry).bands) {
+    for (const slot of slots) {
+      if (slot.role === "skipped-stitch") continue;
+      const center = centers.get(slot.id);
+      expect(center?.[0], slot.id).toBeCloseTo(22 + slot.x * 10, 11);
+      expect(center?.[1], slot.id).toBeCloseTo(99.9 + index * nativeBandPitch * 10, 11);
+      centers.delete(slot.id);
+    }
+  }
+  expect(centers.size).toBe(0);
 });

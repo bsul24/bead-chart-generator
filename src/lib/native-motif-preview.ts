@@ -1,6 +1,7 @@
 import type { NativePattern, PositionId } from "../types/pattern";
+import { defaultBeadFace, visualPreviewLayout } from "./native-artwork-settings";
 import type { NativeMotifPlacement } from "./native-motif-placement";
-import { projectNativeDesign, snapNativeMotifTranslation } from "./native-spatial-map";
+import type { projectNativeDesign } from "./native-spatial-map";
 import { previewPlaceholderFill } from "./swatches";
 
 export function measureMotifDrag(
@@ -18,11 +19,41 @@ export function measureMotifDrag(
   const top = bead.top - origin.top - position.bandIndex * bandHeight;
   if (!pitch || !bandHeight) return;
 
+  const { beadWidth, beadHeight } = defaultBeadFace;
+  const { rotation, radius, columnPitch } = visualPreviewLayout;
+  const scale = pitch / columnPitch;
+  // A large move can draw thousands of repeated faces every frame. Rasterize
+  // each Swatch and cue once at this drag's scale and reuse it until release.
+  const faces = new Map<string, HTMLCanvasElement>();
+  const size = 2 * pitch;
+  function previewFace(fill: string, color: string, lineWidth: number, dpr: number) {
+    const key = `${fill}/${color}/${lineWidth}/${dpr}`;
+    const cached = faces.get(key);
+    if (cached) return cached;
+    const tile = document.createElement("canvas");
+    tile.width = tile.height = Math.ceil(size * Math.max(2, dpr));
+    const context = tile.getContext("2d");
+    if (!context) return;
+    const pixels = scale * tile.width / size;
+    context.translate(tile.width / 2, tile.height / 2);
+    context.rotate(rotation * Math.PI / 180);
+    context.scale(pixels, pixels);
+    context.roundRect(-beadWidth / 2, -beadHeight / 2, beadWidth, beadHeight, radius);
+    context.fillStyle = fill;
+    context.fill();
+    context.clip();
+    context.strokeStyle = color;
+    context.lineWidth = 2 * lineWidth / scale;
+    context.stroke();
+    faces.set(key, tile);
+    return tile;
+  }
+
   return {
     translation(clientX: number, clientY: number) {
       const current = canvas.getBoundingClientRect();
-      const bands = Math.round((clientY - startY + origin.top - current.top) / bandHeight);
-      return snapNativeMotifTranslation((clientX - startX + origin.left - current.left) / pitch, bands);
+      const bands = (clientY - startY + origin.top - current.top) / bandHeight;
+      return projection.snapPlacement(position, (clientX - startX + origin.left - current.left) / pitch, bands);
     },
     draw(overlay: HTMLCanvasElement, pattern: NativePattern, placement: NativeMotifPlacement) {
       const dpr = window.devicePixelRatio;
@@ -44,14 +75,11 @@ export function measureMotifDrag(
       function drawBead(id: PositionId, letter: string | undefined, color: string, lineWidth: number) {
         const projected = projection.getProjectedPosition(id);
         if (!projected || !context) return;
-        const x = left + projected.slot.x * pitch - scrollLeft;
-        const y = top + projected.bandIndex * bandHeight - scrollTop;
-        if (x + pitch < 0 || x > clientWidth || y + bandHeight < 0 || y > clientHeight) return;
-        context.fillStyle = pattern.swatches[letter ?? ""] ?? previewPlaceholderFill;
-        context.fillRect(x + 1, y + 1, pitch - 2, bandHeight - 2);
-        context.strokeStyle = color;
-        context.lineWidth = lineWidth;
-        context.strokeRect(x + 1.5, y + 1.5, pitch - 3, bandHeight - 3);
+        const x = left + (projected.slot.x + 0.5) * pitch - scrollLeft;
+        const y = top + (projected.bandIndex + 0.5) * bandHeight - scrollTop;
+        if (x + pitch < 0 || x - pitch > clientWidth || y + pitch < 0 || y - pitch > clientHeight) return;
+        const tile = previewFace(pattern.swatches[letter ?? ""] ?? previewPlaceholderFill, color, lineWidth, dpr);
+        if (tile) context.drawImage(tile, x - pitch, y - pitch, size, size);
       }
 
       if (placement.status === "valid") {
