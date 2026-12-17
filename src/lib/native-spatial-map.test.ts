@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { createPilotPattern, findNativeMotif } from "./native-pattern";
-import { getCanonicalContacts, projectNativeDesign } from "./native-spatial-map";
+import { getCanonicalContacts, projectNativeDesign, snapNativeMotifTranslation } from "./native-spatial-map";
 
 test("a multicolored motif follows canonical contacts across the seam and Spiral Compensation", () => {
   const pattern = {
@@ -19,9 +19,9 @@ test("projected targets retain their Position IDs through a Seam Offset", () => 
   const { geometry } = createPilotPattern("Targets");
   const shifted = projectNativeDesign(geometry, 2);
   expect(shifted.getProjectedPosition("1:1")).toMatchObject({ bandIndex: 1, slot: { id: "1:1" } });
-  expect(shifted.getTarget(1, 1, 0)?.id).toBe("1:1");
-  expect(shifted.getTarget(1, 0, 92)?.id).toBe("2:95");
-  expect(shifted.getTarget(1, 0, 93)).toBeUndefined();
+  expect(shifted.bands[1].runs[1].slots[0].id).toBe("1:1");
+  expect(shifted.bands[1].runs[0].slots[92].id).toBe("2:95");
+  expect(shifted.bands[1].runs[0].slots).toHaveLength(93);
 });
 
 test("motif detection excludes background, Unassigned positions, Skipped Stitches, and the Linked Color Group", () => {
@@ -46,4 +46,10 @@ test("the Terminal Bead has its modeled end contact even when the projection put
   expect(shifted.getDisplayNeighbor("38:96", "ArrowRight")).toBe("38:1");
   expect(getCanonicalContacts(geometry, "38:96").map(({ id }) => id)).toEqual(["38:95"]);
   expect(getCanonicalContacts(geometry, "38:95").map(({ id }) => id)).toContain("38:96");
+});
+
+test("a motif snaps to the face under its translated center including tips and distant phase resets", () => {
+  expect(snapNativeMotifTranslation(9.57, 3 - 0.28 / 1.1)).toEqual({ columns: 8, bands: 3 });
+  expect(snapNativeMotifTranslation(8.95, 3 + 0.66 / 1.1)).toEqual({ columns: 8, bands: 3 });
+  expect(snapNativeMotifTranslation(0, 33)).toEqual({ columns: -11, bands: 33 });
 });

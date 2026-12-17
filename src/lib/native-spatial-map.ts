@@ -1,9 +1,14 @@
 import type { DesignSlot, NativePatternGeometry, PositionId } from "../types/pattern";
+import { defaultBeadFace, visualPreviewLayout } from "./native-artwork-settings";
 
+const { columnPitch, rowPitch, stagger } = visualPreviewLayout;
+export const nativeBandPitch = rowPitch / columnPitch;
+const displayStep = stagger / columnPitch;
+
+// Measured Test B spacing defines physical contacts only.
 const horizontalPitch = 16.55;
 const phaseStep = 4.8;
 const blockDrift = 2.1;
-export const nativeBandPitch = 19.67 / horizontalPitch;
 const nativeWrappedPhase = phaseStep / horizontalPitch;
 
 type ProjectedSlot = DesignSlot & { x: number };
@@ -11,7 +16,7 @@ type ProjectedSlot = DesignSlot & { x: number };
 type DisplayRun = { designRow: number; slots: ProjectedSlot[] };
 type DisplayBand = { index: number; runs: DisplayRun[]; slots: ProjectedSlot[] };
 
-function latticeX(row: number, slot: number) {
+function canonicalX(row: number, slot: number) {
   const phase = (phaseStep * (row % 3) - blockDrift * Math.floor(row / 3)) / horizontalPitch;
   return slot - 1 + phase;
 }
@@ -28,8 +33,9 @@ export function projectNativeDesign(geometry: NativePatternGeometry, cut = 0) {
     const row = latticeRow - 1;
     const wrapped = latticeSlot <= cut;
     const band = row + Number(wrapped);
-    const wrap = wrapped ? width + nativeWrappedPhase : 0;
-    const run = { designRow, x: latticeX(row, latticeSlot) - cut + wrap, slots };
+    const phase = band % 3;
+    const wrap = wrapped ? width + Number(phase === 0) : 0;
+    const run = { designRow, x: latticeSlot - 1 - cut + wrap + phase * displayStep, slots };
     const runs = byBand.get(band);
     if (runs) runs.push(run);
     else byBand.set(band, [run]);
@@ -49,18 +55,21 @@ export function projectNativeDesign(geometry: NativePatternGeometry, cut = 0) {
   let minX = Infinity;
   let maxX = -Infinity;
   const bands: DisplayBand[] = [];
+  const fittedColumns = new Map<PositionId, number>();
   for (const [index, rawRuns] of [...byBand.entries()].sort(([a], [b]) => a - b)) {
     const runs: DisplayRun[] = [];
     const bandSlots: ProjectedSlot[] = [];
     for (const { designRow, x, slots } of rawRuns.sort((a, b) => a.x - b.x)) {
       // Older backups can have explicit compensation in other phases. Keep their
-      // hit areas disjoint while retaining the measured pilot offsets within tolerance.
+      // runs disjoint if a longer row occupies the first wrapped column.
       const previous = bandSlots.at(-1);
       const end = previous ? previous.x + 1 : -Infinity;
-      const start = x < end - 0.005 ? end : x;
+      const start = Math.max(x, end);
       minX = Math.min(minX, start);
       maxX = Math.max(maxX, start + slots.length - 1);
       const projected = slots.map((slot, column) => ({ ...slot, x: start + column }));
+      const shift = Math.round(start - x);
+      if (shift) for (const slot of slots) fittedColumns.set(slot.id, shift);
       runs.push({ designRow, slots: projected });
       bandSlots.push(...projected);
     }
@@ -78,10 +87,6 @@ export function projectNativeDesign(geometry: NativePatternGeometry, cut = 0) {
       }
     }
     return byId.get(id);
-  }
-
-  function getTarget(bandIndex: number, runIndex: number, column: number) {
-    return bands[bandIndex]?.runs[runIndex]?.slots[column];
   }
 
   // Arrow keys follow displayed proximity, including across runs in a band.
@@ -110,7 +115,18 @@ export function projectNativeDesign(geometry: NativePatternGeometry, cut = 0) {
     }
   }
 
-  return { bands, minX, maxX, getProjectedPosition, getTarget, getDisplayNeighbor };
+  function snapPlacement(from: ProjectedPosition, horizontal: number, vertical: number) {
+    const delta = snapNativeMotifTranslation(horizontal, vertical);
+    if (!fittedColumns.size) return delta;
+    // Remove display-only shifts at both ends before canonical validation.
+    const targetX = from.slot.x + delta.columns + displayStep * delta.bands;
+    const target = bands[from.bandIndex + delta.bands]?.slots.find(slot => Math.abs(slot.x - targetX) < 0.5);
+    const startShift = fittedColumns.get(from.slot.id) ?? 0;
+    const endShift = target ? fittedColumns.get(target.id) ?? 0 : 0;
+    return { columns: delta.columns + startShift - endShift, bands: delta.bands };
+  }
+
+  return { bands, minX, maxX, getProjectedPosition, getDisplayNeighbor, snapPlacement };
 }
 
 type CanonicalPosition = { slot: DesignSlot; row: number; x: number; contacts: Set<CanonicalPosition> };
@@ -123,7 +139,7 @@ function buildCanonicalPositions(geometry: NativePatternGeometry) {
     const row: CanonicalPosition[] = [];
     for (const slot of slots) {
       if (slot.id === terminalPlacement?.id) continue;
-      const position = { slot, row: rowNumber - 1, x: latticeX(rowNumber - 1, slot.slotNumber), contacts: new Set<CanonicalPosition>() };
+      const position = { slot, row: rowNumber - 1, x: canonicalX(rowNumber - 1, slot.slotNumber), contacts: new Set<CanonicalPosition>() };
       positions.set(slot.id, position);
       row.push(position);
     }
@@ -170,7 +186,7 @@ function buildCanonicalPositions(geometry: NativePatternGeometry) {
   const slot = geometry.designRows.at(-1)?.slots.at(-1);
   if (terminalPlacement && slot?.id === terminalPlacement.id) {
     // The Terminal Bead has one modeled end contact outside the regular strip.
-    const terminal = { slot, row: terminalPlacement.latticeRow - 1, x: latticeX(terminalPlacement.latticeRow - 1, terminalPlacement.latticeSlot), contacts: new Set<CanonicalPosition>() };
+    const terminal = { slot, row: terminalPlacement.latticeRow - 1, x: canonicalX(terminalPlacement.latticeRow - 1, terminalPlacement.latticeSlot), contacts: new Set<CanonicalPosition>() };
     positions.set(slot.id, terminal);
     if (end) connect(terminal, end);
   }
@@ -193,8 +209,31 @@ export function getCanonicalContacts(geometry: NativePatternGeometry, id: Positi
 
 export type NativeMotifTranslation = { columns: number; bands: number };
 
-export function snapNativeMotifTranslation(horizontal: number, bands: number): NativeMotifTranslation {
-  return { columns: Math.round(horizontal - nativeWrappedPhase * bands), bands };
+// The translated anchor may project into an adjacent band or column.
+// Compare distance to the rounded faces in their upright coordinate system,
+// continuing the lattice outside the strip so clipped drops still snap.
+export function snapNativeMotifTranslation(horizontal: number, vertical: number): NativeMotifTranslation {
+  const { rotation, radius } = visualPreviewLayout;
+  const angle = rotation * Math.PI / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  let best = Infinity;
+  let translation = { columns: 0, bands: 0 };
+  for (let bands = Math.floor(vertical); bands <= Math.ceil(vertical); bands++) {
+    const column = horizontal - displayStep * bands;
+    const dy = (vertical - bands) * rowPitch;
+    for (let columns = Math.floor(column); columns <= Math.ceil(column); columns++) {
+      const dx = (column - columns) * columnPitch;
+      const x = Math.abs(dx * cos + dy * sin) - defaultBeadFace.beadWidth / 2 + radius;
+      const y = Math.abs(dy * cos - dx * sin) - defaultBeadFace.beadHeight / 2 + radius;
+      const distance = Math.hypot(Math.max(0, x), Math.max(0, y));
+      if (distance < best) {
+        best = distance;
+        translation = { columns, bands };
+      }
+    }
+  }
+  return translation;
 }
 
 export function translateNativeMotif(

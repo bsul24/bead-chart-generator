@@ -18,13 +18,14 @@ const columnPitch = 10;
 const rowPitch = 11;
 const stagger = columnPitch / 3;
 export const visualPreviewLayout = { columnPitch, rowPitch, stagger, rotation: 31.2, radius: 0.75 } as const;
+export const defaultBeadFace = { beadWidth: 8.43364, beadHeight: 12.74252 } as const;
 const angle = visualPreviewLayout.rotation * Math.PI / 180;
 const cos = Math.cos(angle);
 const sin = Math.sin(angle);
 
 export function createDefaultNativeArtworkSettings(): NativeArtworkSettings {
   return {
-    visualPreview: { beadWidth: 8.43364, beadHeight: 12.74252, showColumnRulers: true },
+    visualPreview: { ...defaultBeadFace, showColumnRulers: true },
     row38Format: "combined",
     chartLayout: { ...defaultChartLayoutSettings },
     sectionSettings: { ...defaultSectionSettings },

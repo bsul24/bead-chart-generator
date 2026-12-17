@@ -200,3 +200,39 @@ The focused repeat used the same workload filter on the isolated base and the re
 | Production | selectLargeMotif | 118.9 (107.8–121.8) → 122.6 (122.5–123.2) | 83.4 (76.7–84.6) → 85.1 (84.8–85.8) |
 
 The focused drag p95 medians again stayed within 0.1 ms. For the 3,455-position motif, the direction of the timing change reversed between passes in development. In production the initial click median increased by 2.3 ms in the full run and 3.7 ms in the repeat. The Shift-click median increased by 8.6 ms in the full run and 1.7 ms in the repeat. [Issue #67 checkpoint](pilot-pattern-geometry.md#issue-67-implementation-checkpoint)
+
+## Issue #60 slanted Designer beads
+
+Compared an isolated checkout of `d0d537aa1db8ec6d906fabce8398f57a6c6ebc7b` with the uncommitted [round-five implementation](pilot-pattern-geometry.md#issue-60-implementation-checkpoint) on the same Intel Core i7-8700K WSL2 machine with Node 24.18.0 and headless Chromium 156.0.8078.4. Each build used Standard size, 1920 × 1080 at scale 1, one warmup and three measured runs per workload. For the new view the wrapped center at cut 94 is 2⅓ columns to the right and one band below the reference. The runner resolves the Position ID from the hit SVG face.
+
+The tables show the first baseline and the final implementation, base → final. The values in parentheses span the three runs. Drag measurements use frame intervals. Click measurements use the time until the expected state appears in an animation callback.
+
+| Build | Gesture | Median p95 and range in ms | Worst gap in ms | Duration range in ms |
+| --- | --- | ---: | ---: | ---: |
+| Development | dragPaint | 16.7 (16.7–16.7) → 16.8 (16.7–16.8) | 16.8 → 33.3 | 1061.8–1165.9 → 1545.2–1617.2 |
+| Development | dragLinkedPaint | 16.8 (16.8–16.8) → 16.8 (16.7–16.8) | 16.8 → 33.3 | 462.1–478.0 → 520.8–521.9 |
+| Development | dragSeamOffset | 50.1 (50.1–66.6) → 83.3 (83.3–83.4) | 100 → 100.1 | 6238.7–6695.6 → 8965.1–9422.3 |
+| Development | dragSmallMotif | 16.7 (16.7–16.8) → 16.7 (16.7–16.8) | 16.8 → 16.8 | 753.4–766.1 → 802.4–804.3 |
+| Development | dragLargeMotif | 16.8 (16.7–16.8) → 16.8 (16.7–16.8) | 16.8 → 33.4 | 788.3–804.3 → 864.6–882.0 |
+| Development | dragMultiSelectedMotifs | 16.7 (16.7–16.8) → 16.8 (16.8–16.8) | 16.8 → 16.8 | 777.8–845.1 → 852.3–870.5 |
+| Production | dragPaint | 16.7 (16.7–16.8) → 16.7 (16.7–16.8) | 16.8 → 16.8 | 758.0–790.7 → 1148.0–1245.2 |
+| Production | dragLinkedPaint | 16.8 (16.7–16.8) → 16.8 (16.7–16.8) | 33.2 → 33.3 | 463.5–523.5 → 504.6–518.3 |
+| Production | dragSeamOffset | 33.4 (33.3–33.4) → 50.1 (50.1–50.1) | 50 → 83.2 | 4021.9–4169.4 → 6665.2–6759.7 |
+| Production | dragSmallMotif | 16.7 (16.7–16.8) → 16.7 (16.7–16.8) | 16.8 → 16.8 | 745.5–747.0 → 778.5–780.0 |
+| Production | dragLargeMotif | 16.8 (16.7–16.8) → 16.8 (16.7–16.8) | 16.8 → 33.4 | 779.5–799.0 → 808.7–859.3 |
+| Production | dragMultiSelectedMotifs | 16.7 (16.7–16.8) → 16.7 (16.7–16.8) | 16.8 → 16.8 | 757.1–775.0 → 810.3–830.0 |
+
+| Build | Gesture | Median and range in ms | Shift-click median and range in ms |
+| --- | --- | ---: | ---: |
+| Development | clickConnectedFill | 271.2 (264.4–273.8) → 217.3 (208.3–219.2) | — |
+| Development | selectSmallMotif | 9.6 (9.5–9.7) → 16.2 (14.8–16.5) | 6.9 (6.7–14.4) → 12.0 (11.8–12.3) |
+| Development | selectLargeMotif | 158.8 (145.0–209.6) → 301.0 (298.6–308.9) | 126.8 (112.1–134.8) → 152.9 (152.3–153.0) |
+| Production | clickConnectedFill | 113.8 (87.6–114.3) → 150.3 (150.1–154.0) | — |
+| Production | selectSmallMotif | 9.5 (8.2–11.8) → 6.7 (6.3–6.9) | 6.1 (5.6–9.8) → 3.8 (3.2–4.0) |
+| Production | selectLargeMotif | 117.2 (116.4–119.7) → 143.0 (141.5–152.5) | 81.7 (78.1–83.5) → 111.7 (109.8–115.7) |
+
+Each build passed every warmup and all 27 measured samples, with all requested moves delivered. Ordinary paint retained 91 assignments, linked paint retained 108, and connected fill reached 3,564. The slider preserved the seed, reached cut 94 and hit the wrapped, unwrapped and terminal targets. Selection and deselection matched both motif sizes. Move and duplicate previews were visible and all three landings matched the expected assignments and selections.
+
+The initial rotated implementation had development p95 intervals of 33.4 ms for paint and 50.0 ms for the large move. Padding each run to include projecting tips before clipping limits browser hit testing. Reusing rendered faces for the lifetime of a drag avoids thousands of repeated clips per frame. Both gestures reached 16.8 ms after these changes. The initial clip-margin experiment missed tips in Chromium and was discarded.
+
+Paint and motif drags kept median p95 intervals within 0.1 ms of base. Total gesture time still increased, particularly for ordinary paint. Seam Offset took longer on both builds. Large selection and deselection were slower, and production connected fill rose by 36.5 ms while development fill fell by 53.9 ms. Timing depends on host load. A second baseline pass that overlapped other browser checks measured a production Seam Offset median p95 of 50.0 ms and durations of 5.306–5.529 s.

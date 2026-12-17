@@ -33,3 +33,8 @@ export async function beadCenter(page, id) {
   const { x, y, width, height } = await nativeSlot(page, id).boundingBox();
   return [x + width / 2, y + height / 2];
 }
+
+export const nativeHit = (page, point) => page.evaluate(([x, y]) =>
+  document.elementFromPoint(x, y)?.closest(".native-slot")?.dataset.positionId, point);
+
+export const nativeFill = (slot) => slot.evaluate(node => getComputedStyle(node.querySelector("rect")).fill);

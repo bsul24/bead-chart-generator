@@ -63,13 +63,13 @@ test("painting the Terminal Bead links 108 physical beads while preserving their
   expect(previewTerminal && getPositionBeadLetter(pattern, previewTerminal)).toBe("B");
 });
 
-test("reference cuts preserve every position and put the Terminal Bead in its measured display band", () => {
+test("reference cuts preserve every position and put the Terminal Bead in its explicit lattice band", () => {
   const { geometry } = createPilotPattern("Seam");
   const byCut = new Map([
-    [0, { topCount: 96, terminalBand: 38, terminalX: 93.057 }],
-    [95, { topCount: 1, terminalBand: 39, terminalX: 93.347 }],
-    [90, { topCount: 6, terminalBand: 38, terminalX: 3.057 }],
-    [85, { topCount: 11, terminalBand: 38, terminalX: 8.057 }],
+    [0, { topCount: 96, terminalBand: 38, terminalX: 94 + 2 / 3 }],
+    [95, { topCount: 1, terminalBand: 39, terminalX: 95 }],
+    [90, { topCount: 6, terminalBand: 38, terminalX: 4 + 2 / 3 }],
+    [85, { topCount: 11, terminalBand: 38, terminalX: 9 + 2 / 3 }],
   ]);
   for (let cut = 0; cut <= 95; cut++) {
     const { bands } = projectNativeDesign(geometry, cut);
@@ -77,7 +77,8 @@ test("reference cuts preserve every position and put the Terminal Bead in its me
     expect(new Set(projected.map(({ id }) => id)).size).toBe(3624);
     expect(new Set(projected.map(({ x, band }) => `${x.toFixed(5)}:${band}`)).size).toBe(3624);
     expect(projected.find(({ id }) => id === "35:35")?.role).toBe("skipped-stitch");
-    for (const { runs } of bands) {
+    for (const { index, runs } of bands) {
+      expect(runs[0].slots[0].x % 1).toBeCloseTo((index % 3) / 3, 12);
       if (runs.length !== 2) continue;
       const gap = runs[1].slots[0].x - runs[0].slots.at(-1)!.x;
       expect(gap).toBeCloseTo(1, 2);

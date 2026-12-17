@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { cpus, release } from "node:os";
 import { chromium } from "playwright-core";
-import { beadCenter, createNativePainting, nativeColor, nativeSlot, startBrowserServer } from "./browser-helpers.mjs";
+import { beadCenter, createNativePainting, nativeColor, nativeHit, nativeSlot, startBrowserServer } from "./browser-helpers.mjs";
 
 const viewport = { width: 1920, height: 1080 };
 const measuredRuns = 3;
@@ -76,7 +76,7 @@ async function measureClick(page, id, attribute, value, shift = false) {
   const slot = nativeSlot(page, id);
   await slot.scrollIntoViewIfNeeded();
   const point = await beadCenter(page, id);
-  assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.dataset.positionId, point), id);
+  assert.equal(await nativeHit(page, point), id);
   await slot.evaluate((node, { attribute, value }) => {
     delete window.interactionClickMs;
     node.addEventListener("click", () => {
@@ -210,7 +210,7 @@ function dragMultiSelectedMotifs(page) {
 async function paintWithPointer(page, id) {
   await nativeSlot(page, id).scrollIntoViewIfNeeded();
   const point = await beadCenter(page, id);
-  assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.dataset.positionId, point), id);
+  assert.equal(await nativeHit(page, point), id);
   await page.mouse.click(...point);
   assert.equal(await nativeColor(page, id), "Bead Letter B");
 }
@@ -274,7 +274,7 @@ async function dragSeamOffset(page) {
   const wrapped = await nativeSlot(page, "1:2").boundingBox();
   const unwrapped = await nativeSlot(page, "1:95").boundingBox();
   assert.ok(Math.abs((wrapped.y - unwrapped.y) / wrapped.height - 1) < 0.01, "wrapped run moves down one band");
-  assert.ok(Math.abs((wrapped.x - unwrapped.x) / wrapped.width - (2 + 4.8 / 16.55)) < 0.01,
+  assert.ok(Math.abs((wrapped.x - unwrapped.x) / wrapped.width - (2 + 1 / 3)) < 0.01,
     "display matches the accepted offset-94 geometry");
   assert.equal(await nativeColor(page, "1:2"), "Bead Letter A", "Seam Offset preserves existing paint");
   const targets = ["1:2", "1:95", "38:96"];

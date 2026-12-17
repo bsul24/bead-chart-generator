@@ -36,7 +36,7 @@ import {
   serializeNativeBackup,
   type SavedNativePattern,
 } from "./lib/native-pattern-library";
-import { getNativeSlotTarget, measurePaintGrid, observePaintGridWidth, visitPaintPointerTargets, type PaintGrid } from "./lib/native-canvas-hit-test";
+import { getNativeSlotTarget, nativeSlotAt, observePaintGridWidth, visitPaintPointerTargets } from "./lib/native-canvas-hit-test";
 import {
   beginNativeMotifDrag,
   canDuplicateNativeMotif,
@@ -59,6 +59,7 @@ import type { NativeMotifPlacement } from "./lib/native-motif-placement";
 import { measureMotifDrag } from "./lib/native-motif-preview";
 import { nativeBandPitch, projectNativeDesign, type NativeMotifTranslation } from "./lib/native-spatial-map";
 import { isLegacyPilotGeometry, pilotPatternGeometry } from "./lib/pilot-pattern-geometry";
+import { defaultBeadFace, visualPreviewLayout } from "./lib/native-artwork-settings";
 import { getSwatch, previewPlaceholderFill } from "./lib/swatches";
 import type { DesignSlot, NativePattern, NativePatternGeometry, PositionId } from "./types/pattern";
 import NativeHelp from "./NativeHelp";
@@ -76,7 +77,7 @@ type PaintStroke = {
   last: { x: number; y: number };
   visited: Set<PositionId>;
   linked: boolean;
-  grid: PaintGrid;
+  sampleSpacing: number;
   frame?: number;
 };
 
@@ -532,6 +533,7 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
   const [strokePreview, setStrokePreview] = useState<PaintPreview>();
   const motifDrag = useRef<MotifDrag | null>(null);
   const suppressMotifClick = useRef(false);
+  const touchContact = useRef<{ pointerId: number; target: ReturnType<typeof getNativeSlotTarget> } | undefined>(undefined);
   const motifPreview = useRef<HTMLCanvasElement>(null);
   const { geometry, paint, swatches, indicatorBeadLetter, showFirstRowMarker } = pattern;
   const beadAppearance = useMemo(() => ({ geometry, paint, swatches, indicatorBeadLetter, showFirstRowMarker }),
@@ -610,6 +612,7 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
   }, [setCanvasActive]);
 
   const cancelGesture = useCallback(() => {
+    touchContact.current = undefined;
     finishStroke(false);
     if (!motifDrag.current) return;
     suppressMotifClick.current = true;
@@ -638,6 +641,21 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
     };
   }, [cancelGesture, clearMotifDrag]);
 
+  const canDragSelection = tool === "select" && selectedPositions.size > 0;
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element || !canDragSelection) return;
+    function keepMotifTouch(event: TouchEvent) {
+      // Touch targets can be adjusted to a neighboring bead. Block panning
+      // only when the original contact started a motif drag.
+      if (motifDrag.current && motifDrag.current.pointerId === touchContact.current?.pointerId) {
+        event.preventDefault();
+      }
+    }
+    element.addEventListener("touchmove", keepMotifTouch, { passive: false });
+    return () => element.removeEventListener("touchmove", keepMotifTouch);
+  }, [canDragSelection]);
+
   function scheduleStrokePreview(current: PaintStroke) {
     if (current.frame !== undefined) return;
     current.frame = requestAnimationFrame(() => {
@@ -660,7 +678,7 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
 
   function extendStroke(event: ReactPointerEvent<HTMLDivElement>, current: PaintStroke) {
     const previousCount = current.visited.size;
-    current.last = visitPaintPointerTargets(event.currentTarget, current.grid, current.last, event.nativeEvent,
+    current.last = visitPaintPointerTargets(event.currentTarget, projection, current.sampleSpacing, current.last, event.nativeEvent,
       (id) => visitPaintPosition(current, id));
     if (current.visited.size !== previousCount) scheduleStrokePreview(current);
   }
@@ -679,7 +697,7 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
       last: { x: event.clientX, y: event.clientY },
       visited: new Set<PositionId>(),
       linked: false,
-      grid: measurePaintGrid(event.currentTarget, projection, target.element),
+      sampleSpacing: target.element.getBoundingClientRect().width / 3,
     };
     stroke.current = current;
     setCanvasActive(true);
@@ -729,14 +747,18 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
   }
 
   function startCanvasGesture(event: ReactPointerEvent<HTMLDivElement>) {
-    if (motifDrag.current) return;
+    if (motifDrag.current || !event.isPrimary) return;
     suppressMotifClick.current = false;
+    touchContact.current = event.pointerType === "touch" ? {
+      pointerId: event.pointerId,
+      target: nativeSlotAt(event.currentTarget, projection, event.clientX, event.clientY),
+    } : undefined;
     if (tool !== "select") {
       startStroke(event);
       return;
     }
-    if (!event.isPrimary || event.button !== 0 || event.shiftKey) return;
-    const target = getNativeSlotTarget(projection, event.target);
+    if (event.button !== 0 || event.shiftKey) return;
+    const target = touchContact.current ? touchContact.current.target : getNativeSlotTarget(projection, event.target);
     if (!target) return;
     const source = beginNativeMotifDrag(editor, target.slot.id);
     if (!source) return;
@@ -800,6 +822,7 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
   }
 
   function cancelCanvasPointer(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.type === "pointercancel" && touchContact.current?.pointerId === event.pointerId) touchContact.current = undefined;
     if (motifDrag.current?.pointerId === event.pointerId) cancelGesture();
     cancelPointerStroke(event);
   }
@@ -823,7 +846,14 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
   }
 
   function activateSlot(event: MouseEvent<HTMLDivElement>) {
-    const target = getNativeSlotTarget(projection, event.target);
+    const { nativeEvent } = event;
+    const touch = nativeEvent instanceof PointerEvent && nativeEvent.pointerType === "touch";
+    if (touch && touchContact.current?.pointerId !== nativeEvent.pointerId) return;
+    const target = touch ? touchContact.current?.target : getNativeSlotTarget(projection, event.target);
+    if (touch) touchContact.current = undefined;
+    if (touch && target && target.slot.role !== "skipped-stitch") {
+      target.element.focus({ preventScroll: true });
+    }
     if (tool === "select") {
       if (event.detail !== 0 && suppressMotifClick.current) {
         suppressMotifClick.current = false;
@@ -1024,6 +1054,7 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
             <input type="range" min="0" max={geometry.dimensions.stitchesAround - 1} value={seamOffset}
               onChange={(event) => {
                 cancelGesture();
+                setPlacementMessage("");
                 setSeamOffset(event.currentTarget.valueAsNumber);
               }} />
           </label>
@@ -1044,6 +1075,7 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
             Cell size
             <select value={cellSize} onChange={(event) => {
               cancelGesture();
+              setPlacementMessage("");
               setCellSize(event.currentTarget.value);
             }}>
               <option value="small">Small</option>
@@ -1123,6 +1155,27 @@ const NativeDisplayBand = memo(function NativeDisplayBand({
     before.band.slots.every(({ id }) => before.slotElements.get(id) === after.slotElements.get(id))),
 );
 
+const { beadWidth, beadHeight } = defaultBeadFace;
+const { columnPitch, rowPitch, rotation, radius } = visualPreviewLayout;
+const face = <rect x={-beadWidth / 2} y={-beadHeight / 2} width={beadWidth} height={beadHeight}
+  rx={radius} transform={`rotate(${rotation})`} />;
+
+function renderFace(decoration?: ReactNode) {
+  return (
+    <svg aria-hidden="true" viewBox={`${-columnPitch / 2} ${-rowPitch / 2} ${columnPitch} ${rowPitch}`}>
+      {face}
+      {decoration}
+    </svg>
+  );
+}
+
+const skippedFace = renderFace();
+// Reuse the same SVG through paint and selection changes, including whole-pattern fills.
+const beadFace = renderFace(
+  <rect className="native-selection" x={1.5 - beadWidth / 2} y={1.5 - beadHeight / 2}
+    width={beadWidth - 3} height={beadHeight - 3} rx={radius} transform={`rotate(${rotation})`} />,
+);
+
 function renderNativeSlot(
   pattern: Pick<NativePattern, "geometry" | "swatches" | "showFirstRowMarker">,
   slot: DesignSlot, designRow: number, letter: string | undefined, focused: boolean, selected = false,
@@ -1132,7 +1185,7 @@ function renderNativeSlot(
   if (role === "skipped-stitch") {
     const label = `${location}, Skipped Stitch`;
     return <span className="native-slot native-skipped" key={id} data-position-id={id}
-      role="img" aria-label={label} title={label} />;
+      role="img" aria-label={label} title={label}>{skippedFace}</span>;
   }
   const description = letter ? `Bead Letter ${letter}` : "Unassigned";
   const indicator = role === "indicator-bead";
@@ -1143,6 +1196,8 @@ function renderNativeSlot(
       className={`native-slot native-bead${letter ? "" : " native-unassigned"}${indicator ? " native-indicator" : ""}${marker ? " native-marker" : ""}`}
       style={{ "--bead-fill": pattern.swatches[letter ?? ""] ?? previewPlaceholderFill } as CSSProperties}
       tabIndex={focused ? 0 : -1} aria-pressed={selected || undefined} aria-label={label} aria-description={description}
-      title={`${label} · ${description}`} />
+      title={`${label} · ${description}`}>
+      {beadFace}
+    </button>
   );
 }
