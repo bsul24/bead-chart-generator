@@ -508,3 +508,36 @@ Follow-up review remains uncommitted on `93fd57380b96757ab71f335d2a9e5564db65b45
 **Passed on December 16, 2026.** All manual tests in the [#59 verification checklist](https://github.com/bsul24/bead-chart-generator/issues/59#verification-for-implementation) passed. The walkthrough covered first Save and exit warnings, Swatch-only changes through reopen and backup/restore, continuous editing and Undo/Redo across autosaves, independent Import persistence, storage failures and two-tab conflict recovery.
 
 The implementation remains uncommitted on `93fd57380b96757ab71f335d2a9e5564db65b45c`. [Issue #59 remains open](https://github.com/bsul24/bead-chart-generator/issues/59#restart-checkpoint) pending explicit commit approval.
+
+## Issue #99 save lifecycle refactor
+
+Review base `ba64be5f9e72daf076fb0fd68eb8b78ca5b3e402`, clean at handoff. [Approved scope and baseline checks](https://github.com/bsul24/bead-chart-generator/issues/99) carry forward the [#59 acceptance](#human-acceptance-for-59) and [refresh follow-up](#59-concurrent-library-refresh-follow-up). Keep the editing-session transitions and locked library transactions. Move scheduling, write ownership, and publication into a browser-independent lifecycle with a subscribed snapshot and injected clock and storage. The same interface drives the workspace and controlled-time lifecycle tests. No intentional change to user-facing behavior.
+
+| Event | Expected transition |
+| --- | --- |
+| First explicit Save or edit of a saved Pattern | A new Pattern waits for Save. The first committed divergence from the saved baseline or in-flight capture starts a 30-second deadline. Later edits retain it. Undo to that baseline clears it. |
+| Gesture, Create, Restore, Import, or browser visibility | Gestures and replacement forms defer starts. Release and cancellation recheck committed work at the original deadline. Import leaves scheduling active. Visibility checks overdue work once. |
+| Save starts or another Save is requested | Capture the session, committed design, and expected revision. A clean explicit Save verifies. During a write, coalesce repeated Save requests into one follow-up if work remains. Preserve edits and history. |
+| Save settles | Accept the capture as baseline on success and preserve later work and its deadline. Ordinary failures preserve baseline and schedule an eligible dirty retry. First Save and copy failures require explicit retry. Confirmed conflicts suspend autosave until a copy or fresh session. |
+| Refresh or selection overlaps a write | Verify a readable library against the active session. If a refresh overlaps completion, accept the capture or replacement before rereading the library. Preserve intervening selection by identity and retain confirmed conflicts. |
+| Open, Create, Restore, or Upgrade | Block replacement while a write owns the session. Successful replacement retires the former timer, queued intent, and gesture holds. Restore writes only against the reviewed revision. Failure or cancellation leaves the current session and history available. |
+| Exit or Artwork | Warning and discard checks compare committed work with both the saved baseline and any in-flight Save capture. Artwork uses the current verified saved revision. |
+
+### Implementation review checkpoint
+
+The approved baseline recorded 220 Vitest tests and 15 focused Chromium scenarios passing. The uncommitted diff replaces the autosave hook with the lifecycle, wires it to the workspace, and adds controlled-clock tests. `npm run verify` passed 235 Vitest tests, 102 Chromium tests, lint, type checking, the production build, and glyph verification.
+
+The spec and standards reviews checked Save, Save as a copy, Restore, and Upgrade against the shared write path and found no open issues after follow-up. The lifecycle now validates Restore replacements against the reviewed library snapshot. Controlled tests cover that guard, a queued clean Save, Undo and retry during saves, delayed revision results, and callbacks from a replaced session. The next checkpoint is human review of the uncommitted diff.
+
+### #99 interaction profile
+
+Ran the [standard benchmark](interaction-benchmark.md) on the same i7-8700K under WSL2, Node 24.18.0, and headless Chromium 156.0.8078.4 at 1920 × 1080 and scale 1. Each development and production workload used one warmup and three measured runs. Repeated the comparison in reverse order after the initial ranges overlapped. The table gives each run's p95 frame interval in milliseconds.
+
+| Build and workload | Base | Refactor | Base repeat | Refactor repeat |
+| --- | --- | --- | --- | --- |
+| Development paint drag | 16.8, 16.7, 16.8 | 16.7, 33.3, 16.7 | 16.7, 16.8, 16.8 | 16.7, 16.8, 16.8 |
+| Development small motif drag | 16.8, 16.7, 16.7 | 16.8, 16.7, 16.7 | 16.7, 16.8, 16.8 | 16.8, 16.8, 16.8 |
+| Production paint drag | 16.7, 16.8, 16.7 | 16.7, 16.8, 16.8 | 16.7, 16.7, 16.8 | 16.7, 16.8, 16.7 |
+| Production small motif drag | 16.7, 16.8, 16.8 | 16.7, 16.7, 16.8 | 16.7, 16.7, 16.8 | 16.7, 16.8, 16.7 |
+
+Median p95 stayed within 16.7–16.8 ms. Both versions had development paint gaps near 33 ms, and one refactor development motif drag had a 33.3 ms maximum gap. Production maxima were 16.8 ms. Every drag delivered all 45 moves. Paint retained exactly 91 positions after shifting the seam, and each motif landed with exactly three selected positions and one overwrite.
