@@ -16,7 +16,7 @@ Pass one or more workload names to repeat specific gestures with the same setup,
 npm run benchmark:interactions -- selectLargeMotif dragMultiSelectedMotifs
 ```
 
-Use `dragPaint`, `dragLinkedPaint`, `dragSeamOffset`, `clickConnectedFill`, `selectSmallMotif`, `selectLargeMotif`, `dragSmallMotif`, `dragLargeMotif`, or `dragMultiSelectedMotifs`. Unknown names exit with an error. Supplying no names runs all workloads.
+Use `dragPaint`, `dragLinkedPaint`, `dragSeamOffset`, `clickConnectedFill`, `paintRow`, `paintColumn`, `selectSmallMotif`, `selectLargeMotif`, `dragSmallMotif`, `dragLargeMotif`, or `dragMultiSelectedMotifs`. Unknown names exit with an error. Supplying no names runs all workloads.
 
 Keep the per-run output and record the before and after revision or working tree diff. Use the same runner, browser version, display settings, and machine under comparable load. Compare the same workload and build mode across revisions. Compare the median of the three per-run p95 values and inspect their range, max intervals, gesture duration, and input counts for run-to-run variation. Repeat both runs when their ranges overlap or the machine was busy.
 
@@ -30,6 +30,8 @@ All gestures use the corrected synthetic pilot at Standard cell size with 38 Des
 | Linked drag painting | Hold the mouse from `38:3` to `38:31` in 28 evenly spaced steps at offset 0. | Exactly the 108 linked physical beads retain Swatch B. |
 | Seam Offset | Seed Swatch A at `1:2`. Drag the native slider from 0 to 94 in 94 evenly spaced pointer steps. | The slider ends at 94, the wrapped position has the expected relative geometry, and the existing paint survives. Pointer clicks at the projected centers of the wrapped bead `1:2`, unwrapped bead `1:95`, and Terminal Bead `38:96` paint the two first-row targets and all 108 linked beads with B. |
 | Connected fill | Click unassigned `1:1` with the connected fill tool and Swatch B. | All 3,564 physical beads are assigned B. |
+| Paint Row | Hover and click `1:35` at offset 0 with Paint Row. | The preview outlines all 96 eligible positions. The click paints those 96 and one Undo clears them. |
+| Paint Column | Hover and click `1:35` at offset 0 with Paint Column. | The preview outlines 34 eligible positions across all stagger phases. The click paints those 34 and one Undo clears them. |
 | Small motif | Designate A as background and select a three-bead seam component at offset 2. Shift-click a member to remove it. | Exactly the three seeded IDs are selected, then the selection is empty. |
 | Large motif | Fill with B, assign A to `1:5`, designate A as background, and click `1:1`. Shift-click the same position. | All 3,455 eligible positions are selected, then the selection is empty. |
 | Small motif drag | Move a three-bead L at `5:10` 45 columns right. | The three source beads are cleared, the exact landing is selected, and one A becomes B. |
@@ -38,7 +40,7 @@ All gestures use the corrected synthetic pilot at Standard cell size with 38 Des
 
 For drags, the runner reports browser-side pointer-down to pointer-up duration, requested and delivered move counts, and the p50, p95, and maximum gaps between consecutive browser animation callbacks through the first callback after release. The optional Seam Offset count records distinct slider readout values seen by those callbacks and can skip values between callbacks. The intervals reflect input pacing, browser scheduling, and host load. Presented frame, GPU, and physical input-to-display latency measurements require separate instrumentation.
 
-Click samples run from the captured click event to the first animation callback that observes the target's expected DOM state. Motif clicks include the first canonical contact lookup in each fresh page. Shift-click samples use the already built contact map. These measurements exclude pointer-down and final assertions.
+Click samples run from the captured click event to the first animation callback that observes the target's expected DOM state. Motif clicks include the first canonical contact lookup in each fresh page. Shift-click samples use the already built contact map. These measurements exclude pointer-down and final assertions. Line previews measure from pointer movement to the first animation callback that observes the outline on the aimed bead. Final assertions compare the entire outlined and painted sets.
 
 A correctness failure exits the command with an error. Timing values are informational. The deterministic browser regressions remain part of `npm run verify`.
 
@@ -236,3 +238,25 @@ Each build passed every warmup and all 27 measured samples, with all requested m
 The initial rotated implementation had development p95 intervals of 33.4 ms for paint and 50.0 ms for the large move. Padding each run to include projecting tips before clipping limits browser hit testing. Reusing rendered faces for the lifetime of a drag avoids thousands of repeated clips per frame. Both gestures reached 16.8 ms after these changes. The initial clip-margin experiment missed tips in Chromium and was discarded.
 
 Paint and motif drags kept median p95 intervals within 0.1 ms of base. Total gesture time still increased, particularly for ordinary paint. Seam Offset took longer on both builds. Large selection and deselection were slower, and production connected fill rose by 36.5 ms while development fill fell by 53.9 ms. Timing depends on host load. A second baseline pass that overlapped other browser checks measured a production Seam Offset median p95 of 50.0 ms and durations of 5.306–5.529 s.
+
+## Issue #97 line painting
+
+Compared the isolated base `ba2fcb53db036d2da40635de471f6479c065eeb2` and the reviewed working tree on Ubuntu 24.04 on WSL2, Intel Core i7-8700K, Node 24.18.0, Vite 8.3.8, and headless Chromium 156.0.8078.4. Each workload used the Standard cell size at 1920 × 1080 and device scale 1, with one warmup and three measured runs per build. The line tools have their first baseline here.
+
+| Build | Line tool | Median hover to outline and range (ms) | Median click to painted frame and range (ms) |
+| --- | --- | ---: | ---: |
+| Development | Paint Row | 40.5 (40.5–42.3) | 61.5 (60.9–63.8) |
+| Development | Paint Column | 32.1 (31.7–32.5) | 69.1 (68.2–69.5) |
+| Production | Paint Row | 23.2 (23.1–23.8) | 17.0 (17.0–17.1) |
+| Production | Paint Column | 21.5 (21.1–22.8) | 18.5 (18.1–19.8) |
+
+Every sample showed the exact preview, painted those same 96 row or 34 column positions, and restored them with one Undo.
+
+| Build | Existing operation | Metric | Median and run range, base → reviewed (ms) |
+| --- | --- | --- | ---: |
+| Development | Drag paint | p95 frame interval | 16.8 (16.7–66.7) → 16.7 (16.7–16.8) |
+| Production | Drag paint | p95 frame interval | 16.8 (16.7–16.8) → 16.7 (16.7–16.7) |
+| Development | Connected fill | Click to painted frame | 218.8 (218.3–229.7) → 225.9 (219.9–226.8) |
+| Production | Connected fill | Click to painted frame | 159.0 (156.1–164.6) → 156.9 (155.1–158.3) |
+
+All drag samples delivered 45 moves and committed the expected 91 positions. The worst frame intervals were 116.6 → 33.4 ms in development and 16.8 → 33.4 ms in production. Gesture durations ranged from 1.568–2.568 → 1.545–1.561 s in development and 1.478–1.493 → 1.478–1.510 s in production. Connected fill reached all 3,564 beads in every run. An earlier production fill pass had a 292.1 ms median on the initial implementation and 154.6 ms on base. The isolated repeat on the reviewed diff put both medians within 2.1 ms. [Implementation checkpoint](prototypes/native-line-painting.md#implementation-and-review-checkpoint)

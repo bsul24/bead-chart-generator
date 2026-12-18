@@ -20,7 +20,13 @@ A formatted document the designer provides to customers for a bead-crochet patte
 One numbered row of bead instructions. Bead-n-String labels each crochet row “Section.”
 
 **Design Row**
-The canonical group of positions for one **Crochet Row**, including any **Spiral Compensation**, **Skipped Stitches**, or **Terminal Bead**. With a **Seam Offset**, its positions can appear in more than one display band.
+The canonical group of positions for one **Crochet Row**, including any **Spiral Compensation**, **Skipped Stitches**, or **Terminal Bead**. With a **Seam Offset**, its positions can appear in more than one **Display Band**.
+
+**Display Band**
+A straight horizontal line of positions in the Designer at the current **Seam Offset**. It can contain positions from more than one **Design Row**.
+
+**Display Column**
+A vertical strip one bead pitch wide in the Designer at the current **Seam Offset**. It contains the positions whose displayed centers fall inside the strip.
 
 **Spiral Compensation**
 One extra bead in every third **Design Row**, starting with Row 1, to keep the motif aligned as the work spirals.

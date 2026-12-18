@@ -1594,6 +1594,246 @@ async function openNativePainting(t, viewport = { width: 1920, height: 1080 }, n
 const waitForNativePaint = (page, id) =>
   page.locator('[data-position-id="' + id + '"][aria-description="Bead Letter B"]').waitFor({ state: "attached" });
 
+const linePaintIds = (page) => page.locator("[data-line-preview]").evaluateAll(nodes =>
+  nodes.map(node => node.dataset.linePreview).sort());
+
+test("Paint Row previews an entire shifted Display Band and applies one undoable edit", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 820, height: 900 } });
+  t.after(() => page.close());
+  page.setDefaultTimeout(3000);
+  await createNativePainting(page, url);
+  const swatch = page.getByRole("combobox", { name: "Paint Swatch" });
+  await swatch.selectOption("A");
+  await nativeSlot(page, "1:1").click();
+  await swatch.selectOption("B");
+  const slider = page.getByLabel("Seam Offset");
+  await slider.press("ArrowRight");
+  await slider.press("ArrowRight");
+  await nativeButton(page, "Paint Row").click();
+
+  const expected = ["1:1", "1:2", ...Array.from({ length: 93 }, (_, index) => `2:${index + 3}`)].sort();
+  await nativeSlot(page, "2:3").hover();
+  assert.deepEqual(await linePaintIds(page), expected);
+  assert.ok(await page.getByText("95 eligible beads", { exact: true }).isVisible());
+  await nativeSlot(page, "1:2").hover();
+  assert.deepEqual(await linePaintIds(page), expected);
+  assert.equal(await nativeColor(page, "1:1"), "Bead Letter A");
+  assert.equal(await nativeColor(page, "2:95"), "Unassigned");
+  const bead = await nativeSlot(page, "1:2").boundingBox();
+  const outline = await page.locator('[data-line-preview="1:2"]').boundingBox();
+  assert.ok(Math.abs(bead.x - outline.x) < 0.1 && Math.abs(bead.y - outline.y) < 0.1);
+
+  await nativeSlot(page, "1:2").click();
+  const painted = () => page.locator('.native-bead[aria-description="Bead Letter B"]').evaluateAll(nodes =>
+    nodes.map(node => node.dataset.positionId).sort());
+  assert.deepEqual(await painted(), expected);
+  await nativeSlot(page, "1:2").click();
+  await nativeButton(page, "Undo").click();
+  assert.deepEqual(await painted(), []);
+  assert.equal(await nativeColor(page, "1:1"), "Bead Letter A");
+  assert.equal(await nativeColor(page, "2:3"), "Unassigned");
+  await nativeButton(page, "Redo").click();
+  assert.deepEqual(await painted(), expected);
+});
+
+test("Paint Column previews from a Skipped Stitch and supports keyboard activation across stagger phases", async (t) => {
+  const page = await openNativePainting(t);
+  await page.getByRole("combobox", { name: "Indicator Bead Swatch" }).selectOption("A");
+  await nativeButton(page, "Paint Column").click();
+  const expected = Array.from({ length: 34 }, (_, index) => `${index + 1}:35`).sort();
+  await nativeSlot(page, "35:35").hover();
+  assert.deepEqual(await linePaintIds(page), expected);
+  assert.ok(await page.getByText("34 eligible beads", { exact: true }).isVisible());
+  await nativeSlot(page, "35:35").click();
+  assert.equal(await nativeColor(page, "1:35"), "Bead Letter B");
+  assert.equal(await nativeColor(page, "35:35"), null);
+  const linked = page.locator('.native-indicator, button[data-position-id^="38:"]');
+  assert.deepEqual(await linked.evaluateAll(nodes => [...new Set(nodes.map(node => node.getAttribute("aria-description")))]), ["Bead Letter A"]);
+  await nativeButton(page, "Undo").click();
+
+  await nativeSlot(page, "35:34").press("ArrowRight");
+  assert.ok(await isFocused(nativeSlot(page, "35:36")));
+  await nativeSlot(page, "32:35").press("ArrowDown");
+  assert.ok(await isFocused(nativeSlot(page, "33:35")));
+  assert.deepEqual(await linePaintIds(page), expected);
+  await page.keyboard.press("Enter");
+  assert.equal(await nativeColor(page, "1:35"), "Bead Letter B");
+  await nativeButton(page, "Undo").click();
+  await nativeSlot(page, "32:35").press("ArrowDown");
+  await nativeSlot(page, "33:37").hover();
+  assert.ok((await linePaintIds(page)).includes("33:37"));
+  await page.keyboard.down("Space");
+  assert.deepEqual(await linePaintIds(page), expected);
+  assert.equal(await nativeColor(page, "1:35"), "Unassigned");
+  await nativeSlot(page, "33:38").hover();
+  await page.keyboard.up("Space");
+  assert.deepEqual(await linePaintIds(page), expected);
+  assert.equal(await nativeColor(page, "1:35"), "Bead Letter B");
+  await nativeButton(page, "Undo").click();
+  assert.equal(await nativeColor(page, "1:35"), "Unassigned");
+  assert.deepEqual(await linePaintIds(page), []);
+});
+
+test("Paint Column uses fitted centers in a restored 3/4/3 Pattern and preserves history for empty lines", async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(url);
+  await nativeButton(page, "Native Pattern editor").click();
+  await nativeButton(page, "Restore a backup").click();
+  await chooseNativeBackup(page, {
+    format: "bead-chart-generator:native-pattern",
+    version: 1,
+    pattern: {
+      name: "Fitted columns",
+      geometry: {
+        dimensions: { stitchesAround: 3, designRowCount: 3, beadSize: "8/0", bottomDepth: 0 },
+        firstRowMarkerId: "1:2",
+        designRows: [3, 4, 3].map((width, index) => ({
+          rowNumber: index + 1,
+          slots: Array.from({ length: width }, (_, column) => ({
+            id: `${index + 1}:${column + 1}`, slotNumber: column + 1, role: "bead",
+          })),
+        })),
+      },
+      swatches: { A: "#aabbcc" },
+      paint: {},
+      showFirstRowMarker: true,
+    },
+  });
+  await nativeButton(page, "Restore Pattern").click();
+  await page.getByRole("slider", { name: "Seam Offset" }).press("ArrowRight");
+  await nativeButton(page, "Paint Column").click();
+  const left = await nativeSlot(page, "2:4").boundingBox();
+  const right = await nativeSlot(page, "1:1").boundingBox();
+  assert.equal(right.y, left.y);
+  assert.ok(Math.abs(right.x - left.x - left.width) < 0.1);
+
+  for (const [id, expected] of [["2:4", ["2:1", "2:4"]], ["1:1", ["1:1"]]]) {
+    await nativeSlot(page, id).hover();
+    assert.deepEqual(await linePaintIds(page), expected);
+    await nativeSlot(page, id).click();
+    assert.equal(await nativeColor(page, id), "Bead Letter A");
+  }
+  await nativeButton(page, "Undo").click();
+  await nativeSlot(page, "2:4").click(); // Already A, with a Redo available.
+  assert.ok(await nativeButton(page, "Redo").isEnabled());
+  await nativeButton(page, "Paint Row").click();
+  await nativeSlot(page, "3:1").hover();
+  assert.deepEqual(await linePaintIds(page), []);
+  assert.ok(await page.getByText("No eligible beads in this line", { exact: true }).isVisible());
+  await nativeSlot(page, "3:1").click();
+  assert.ok(await nativeButton(page, "Redo").isEnabled());
+  await nativeButton(page, "Redo").click();
+  assert.equal(await nativeColor(page, "1:1"), "Bead Letter A");
+  await nativeButton(page, "Save Pattern").click();
+  await nativeSlot(page, "3:1").click();
+  assert.ok(await page.getByText("Saved to this browser", { exact: true }).isVisible());
+});
+
+test("line paint waits for a Swatch and clears mouse previews in gaps or outside the canvas", async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(url);
+  await nativeButton(page, "Native Pattern editor").click();
+  await page.getByLabel("Pattern name").fill("Line preview");
+  await nativeButton(page, "Create Pattern").click();
+  await nativeButton(page, "Paint Column").click();
+  const target = nativeSlot(page, "1:10");
+  await target.hover();
+  assert.ok(await page.getByText("Add a Swatch to paint a line.", { exact: true }).isVisible());
+  assert.deepEqual(await linePaintIds(page), []);
+  await page.getByLabel("Swatch hex color").fill("#abc");
+  await nativeButton(page, "Add Swatch").click();
+  await target.hover();
+  assert.ok((await linePaintIds(page)).includes("1:10"));
+  const [x, y] = await beadCenter(page, "1:10");
+  const { width } = await target.boundingBox();
+  const gap = [x + width / 2, y];
+  assert.equal(await nativeHit(page, gap), undefined);
+  await page.mouse.move(...gap);
+  assert.deepEqual(await linePaintIds(page), []);
+  await target.hover();
+  await nativeButton(page, "Paint Column").hover();
+  assert.deepEqual(await linePaintIds(page), []);
+});
+
+test("touch line confirmation survives a pan, cancellation and saving, and expires when the view or Swatch changes", async (t) => {
+  const page = await openExtraLargeTouchCanvas(t);
+  await page.clock.install();
+  await nativeButton(page, "Paint Row").click();
+  const centerOf = async (id) => {
+    await nativeSlot(page, id).scrollIntoViewIfNeeded();
+    const center = await beadCenter(page, id);
+    assert.equal(await nativeHit(page, center), id);
+    return center;
+  };
+  const tap = async (id) => page.touchscreen.tap(...await centerOf(id));
+  const cdp = await page.context().newCDPSession(page);
+  const id = "21:30";
+  const [x, y] = await centerOf(id);
+  await page.touchscreen.tap(x, y);
+  const pending = await linePaintIds(page);
+  assert.ok(pending.includes(id));
+  const scroller = page.getByRole("region", { name: "Design canvas" });
+  const startScroll = await scroller.evaluate(node => node.scrollLeft);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  for (let step = 1; step <= 5; step++) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove", touchPoints: [{ x: x - step * 30, y }],
+    });
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await page.waitForFunction(start => document.querySelector(".native-canvas-scroll").scrollLeft > start, startScroll);
+  assert.deepEqual(await linePaintIds(page), pending);
+  assert.equal(await nativeColor(page, id), "Unassigned");
+
+  const [cancelX, cancelY] = await centerOf(id);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: cancelX, y: cancelY }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+  assert.deepEqual(await linePaintIds(page), pending);
+  await nativeButton(page, "Save Pattern").click();
+  assert.deepEqual(await linePaintIds(page), pending);
+  assert.deepEqual((await storedPatterns(page))[0].pattern.paint, {});
+
+  await tap("22:30");
+  assert.ok((await linePaintIds(page)).includes("22:30"));
+  assert.equal(await nativeColor(page, "22:30"), "Unassigned");
+
+  await page.getByLabel("Swatch hex color").fill("#123456");
+  await nativeButton(page, "Update Swatch").click();
+  assert.deepEqual(await linePaintIds(page), []);
+  await tap("22:30");
+  const afterUpdate = await linePaintIds(page);
+  assert.ok(afterUpdate.includes("22:30"));
+  assert.equal(await nativeColor(page, "22:30"), "Unassigned");
+  await page.clock.fastForward(30_000);
+  assert.equal((await storedPatterns(page))[0].pattern.swatches.B, "#123456");
+  assert.deepEqual((await storedPatterns(page))[0].pattern.paint, {});
+  assert.deepEqual(await linePaintIds(page), afterUpdate);
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await linePaintIds(page), []);
+  await tap("22:30");
+  assert.equal(await nativeColor(page, "22:30"), "Unassigned");
+
+  await page.getByRole("combobox", { name: "Paint Swatch" }).selectOption("A");
+  assert.deepEqual(await linePaintIds(page), []);
+  await tap("22:30");
+  await page.getByRole("slider", { name: "Seam Offset" }).press("ArrowLeft");
+  assert.deepEqual(await linePaintIds(page), []);
+  await tap("22:30");
+  assert.equal(await nativeColor(page, "22:30"), "Unassigned");
+  await nativeButton(page, "Import workspace").click();
+  await nativeButton(page, "Native Pattern editor").click();
+  await tap("22:30");
+  assert.equal(await nativeColor(page, "22:30"), "Unassigned");
+  await tap("22:30");
+  assert.deepEqual(await linePaintIds(page), []);
+  assert.equal(await nativeColor(page, "22:30"), "Bead Letter A");
+  assert.equal(await nativeColor(page, id), "Unassigned");
+  await nativeButton(page, "Undo").click();
+  assert.equal(await nativeColor(page, "22:30"), "Unassigned");
+});
+
 test("rotated tips resolve at every size and support clicks, touch and sampled strokes at offset 94", async (t) => {
   const page = await browser.newPage({ viewport: { width: 1150, height: 900 }, hasTouch: true });
   t.after(() => page.close());

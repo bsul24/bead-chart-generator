@@ -149,7 +149,8 @@
   --bead-pitch: clamp(12px, (100cqw - var(--row-gutter) - 1px) / (var(--slots-across) + 1), 14px);
   position: relative;
   width: calc(var(--row-gutter) + (var(--slots-across) + 1) * var(--bead-pitch));
-  padding-block: 0.55rem;
+  --canvas-padding: 0.55rem;
+  padding-block: var(--canvas-padding);
   user-select: none;
 }
 
@@ -549,4 +550,35 @@
 
 .native-help li + li {
   margin-top: 0.5rem;
+}
+
+.native-line-status {
+  min-height: 1.5em;
+}
+
+.native-line-preview {
+  position: absolute;
+  z-index: 1;
+  inset: var(--canvas-padding) 0;
+  pointer-events: none;
+}
+
+.native-line-outline {
+  position: absolute;
+  left: calc(var(--row-gutter) + (0.5 + var(--line-x)) * var(--bead-pitch));
+  top: calc(var(--line-band) * var(--band-pitch) * var(--bead-pitch));
+  width: var(--bead-pitch);
+  height: calc(var(--band-pitch) * var(--bead-pitch));
+  overflow: visible;
+  fill: none;
+}
+
+.native-line-halo {
+  stroke: white;
+  stroke-width: 2.5;
+}
+
+.native-line-ring {
+  stroke: #25217a;
+  stroke-width: 1.25;
 }
