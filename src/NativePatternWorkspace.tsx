@@ -58,6 +58,7 @@ import type { DesignSlot, NativePattern, NativePatternGeometry, PositionId } fro
 import NativeHelp from "./NativeHelp";
 import NativeArtworkView from "./NativeArtworkView";
 import { createNativeSaveLifecycle } from "./lib/native-save-lifecycle";
+import { useNativeLinePaint, type NativeLineTool } from "./lib/use-native-line-paint";
 import "./NativePatternWorkspace.css";
 
 function describeGeometry({ stitchesAround, designRowCount, beadSize, bottomDepth }: NativePatternGeometry["dimensions"]) {
@@ -96,7 +97,7 @@ function warnBeforeExit(event: BeforeUnloadEvent) {
   event.returnValue = true;
 }
 
-export default function NativePatternWorkspace({ onWarning }: { onWarning: (warning: string) => void }) {
+export default function NativePatternWorkspace({ visible, onWarning }: { visible: boolean; onWarning: (warning: string) => void }) {
   const [lifecycle] = useState(() => createNativeSaveLifecycle({
     read: readNativeLibrary,
     write: saveNativePattern,
@@ -313,7 +314,7 @@ export default function NativePatternWorkspace({ onWarning }: { onWarning: (warn
             }
           }}>
             <NativePatternEditor key={editor.session.id} editor={editor} setCanvasActive={setCanvasActive}
-              revisionCurrent={revisionCurrent}
+              revisionCurrent={revisionCurrent} visible={visible && !creating && !restoring}
               transition={transitionEditor} commitEdit={commitEdit}
               undo={editor.session.undo ? () => updateSession(undoNativeEdit) : undefined}
               redo={editor.session.redo ? () => updateSession(redoNativeEdit) : undefined}
@@ -410,7 +411,8 @@ function describeMotifPlacement(placement: NativeMotifPlacement) {
   return details || `${placement.landed.size} bead ${placement.landed.size === 1 ? "position" : "positions"} ready to place.`;
 }
 
-function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transition, commitEdit, undo, redo, actions }: {
+function NativePatternEditor({ visible, setCanvasActive, editor, revisionCurrent, transition, commitEdit, undo, redo, actions }: {
+  visible: boolean;
   setCanvasActive: (active: boolean) => void;
   editor: NativeEditorState;
   revisionCurrent: boolean;
@@ -427,7 +429,7 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
   const [selectedLetter, setSelectedLetter] = useState("");
   const [swatchInput, setSwatchInput] = useState("");
   const [swatchError, setSwatchError] = useState(false);
-  const [tool, setTool] = useState<"paint" | "fill" | "select">("paint");
+  const [tool, setTool] = useState<"paint" | "fill" | "select" | NativeLineTool>("paint");
   const [placementMessage, setPlacementMessage] = useState("");
   const [seamOffset, setSeamOffset] = useState(0);
   const [showCenterGuide, setShowCenterGuide] = useState(true);
@@ -485,6 +487,12 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
   const letters = Object.keys(pattern.swatches);
   const activeLetter = Object.hasOwn(pattern.swatches, selectedLetter) ? selectedLetter : letters[0] ?? "";
   const nextLetter = nativeBeadLetters[letters.length];
+  const lineTool = tool === "paint-row" || tool === "paint-column" ? tool : undefined;
+  const linePaint = useNativeLinePaint({
+    projection, tool: lineTool, linked: linkedColorPositions, letter: activeLetter, color: swatches[activeLetter],
+    cellSize, visible: visible && !artworkOpen, commitEdit,
+  });
+  const { clear: clearLinePaint } = linePaint;
 
   useEffect(() => {
     heading.current?.focus();
@@ -525,7 +533,9 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
 
   useEffect(() => {
     function cancelOnEscape(event: globalThis.KeyboardEvent) {
-      if (event.key === "Escape" && (stroke.current || motifDrag.current)) {
+      if (event.key !== "Escape") return;
+      clearLinePaint();
+      if (stroke.current || motifDrag.current) {
         event.preventDefault();
         cancelGesture();
       }
@@ -542,7 +552,7 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
       window.removeEventListener("resize", cancelGesture);
       window.removeEventListener("keydown", cancelOnEscape);
     };
-  }, [cancelGesture, clearMotifDrag]);
+  }, [cancelGesture, clearMotifDrag, clearLinePaint]);
 
   const canDragSelection = tool === "select" && selectedPositions.size > 0;
   useEffect(() => {
@@ -650,6 +660,11 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
   }
 
   function startCanvasGesture(event: ReactPointerEvent<HTMLDivElement>) {
+    if (lineTool) {
+      if (event.pointerType === "touch") linePaint.startTouch(event);
+      else if (event.button === 0) linePaint.hover(event);
+      return;
+    }
     if (motifDrag.current || !event.isPrimary) return;
     suppressMotifClick.current = false;
     touchContact.current = event.pointerType === "touch" ? {
@@ -688,6 +703,11 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
   }
 
   function moveCanvasGesture(event: ReactPointerEvent<HTMLDivElement>) {
+    if (lineTool) {
+      if (event.pointerType === "touch") linePaint.moveTouch(event);
+      else linePaint.hover(event);
+      return;
+    }
     const current = motifDrag.current;
     if (current?.pointerId !== event.pointerId) {
       moveStroke(event);
@@ -702,6 +722,10 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
   }
 
   function releaseCanvasGesture(event: ReactPointerEvent<HTMLDivElement>) {
+    if (lineTool) {
+      if (event.pointerType === "touch") linePaint.endTouch(event);
+      return;
+    }
     const current = motifDrag.current;
     if (current?.pointerId !== event.pointerId) {
       releaseStroke(event);
@@ -725,6 +749,7 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
   }
 
   function cancelCanvasPointer(event: ReactPointerEvent<HTMLDivElement>) {
+    linePaint.cancelTouch(event.pointerId);
     if (event.type === "pointercancel" && touchContact.current?.pointerId === event.pointerId) touchContact.current = undefined;
     if (motifDrag.current?.pointerId === event.pointerId) cancelGesture();
     cancelPointerStroke(event);
@@ -751,6 +776,14 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
   function activateSlot(event: MouseEvent<HTMLDivElement>) {
     const { nativeEvent } = event;
     const touch = nativeEvent instanceof PointerEvent && nativeEvent.pointerType === "touch";
+    if (lineTool) {
+      if (touch) return;
+      const id = getNativeSlotTarget(projection, event.target)?.slot.id;
+      // Space activates on release, after the pointer may have moved to another line.
+      if (event.detail === 0) linePaint.focus(id);
+      linePaint.activate(id);
+      return;
+    }
     if (touch && touchContact.current?.pointerId !== nativeEvent.pointerId) return;
     const target = touch ? touchContact.current?.target : getNativeSlotTarget(projection, event.target);
     if (touch) touchContact.current = undefined;
@@ -780,13 +813,15 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
   }
 
   function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
-    const key = event.key;
-    if (key !== "ArrowLeft" && key !== "ArrowRight" && key !== "ArrowUp" && key !== "ArrowDown") return;
-    const target = event.target;
+    const { key, target } = event;
     if (!(target instanceof HTMLButtonElement) || !target.dataset.positionId) return;
+    const id = target.dataset.positionId as PositionId;
+    if (lineTool && (key === "Enter" || key === " ")) linePaint.focus(id);
+    if (key !== "ArrowLeft" && key !== "ArrowRight" && key !== "ArrowUp" && key !== "ArrowDown") return;
     event.preventDefault();
-    const nextId = projection.getDisplayNeighbor(target.dataset.positionId as PositionId, key);
+    const nextId = projection.getDisplayNeighbor(id, key);
     if (nextId) canvas.current?.querySelector<HTMLButtonElement>(`button[data-position-id="${nextId}"]`)?.focus();
+    if (lineTool) linePaint.focus(nextId ?? id);
   }
 
   return (
@@ -816,12 +851,14 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
               cancelGesture();
               setPlacementMessage("");
               setArtworkHistory(version => version + 1);
+              linePaint.clear();
               undo?.();
             }}>Undo</button>
             <button type="button" className="secondary-button" disabled={!redo} onClick={() => {
               cancelGesture();
               setPlacementMessage("");
               setArtworkHistory(version => version + 1);
+              linePaint.clear();
               redo?.();
             }}>Redo</button>
           </div>
@@ -889,6 +926,10 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
           <div className="native-tool-row" role="group" aria-label="Canvas tools">
             <button type="button" className="secondary-button" aria-pressed={tool === "paint"}
               onClick={() => { cancelGesture(); setTool("paint"); }}>Paint bead</button>
+            <button type="button" className="secondary-button" aria-pressed={tool === "paint-row"}
+              onClick={() => { cancelGesture(); setTool("paint-row"); }}>Paint Row</button>
+            <button type="button" className="secondary-button" aria-pressed={tool === "paint-column"}
+              onClick={() => { cancelGesture(); setTool("paint-column"); }}>Paint Column</button>
             <button type="button" className="secondary-button" aria-pressed={tool === "fill"}
               onClick={() => { cancelGesture(); setTool("fill"); }}>Fill connected area</button>
             <button type="button" className="secondary-button" disabled={!activeLetter}
@@ -944,13 +985,17 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
             </p>
           </>
         )}
-        <p id="native-paint-help" hidden={tool === "select"}>
+        <p id="native-paint-help" hidden={tool === "select" || !!lineTool}>
           Click or drag to paint. Press Escape to cancel a stroke.
           Indicator Beads and the beads in the final Design Row share one Swatch.
           Paint or fill any member to apply the selected Swatch to the group. Fill all colors every bead.
           {linkedColor.mixed && " This Pattern has saved mixed colors. Choose an Indicator Bead Swatch or paint a linked bead to unify them, then save to keep the change."}
         </p>
 
+        {lineTool && <p id="native-line-paint-help">
+          Preview by hovering or focusing a bead. Click or press Enter or Space to paint.
+          On touch, tap to preview and tap the same line again to paint.
+        </p>}
         <div className="native-tool-row native-view-controls">
           <label>
             Seam Offset
@@ -999,26 +1044,50 @@ function NativePatternEditor({ setCanvasActive, editor, revisionCurrent, transit
           <p className="native-placement-status" role="status">{placementMessage}</p>
         </>
       )}
+      {lineTool && <p className="native-canvas-status native-line-status" role="status">
+        {!activeLetter ? "Add a Swatch to paint a line." : linePaint.preview &&
+          (linePaint.preview.length === 0 ? "No eligible beads in this line" :
+            `${linePaint.preview.length.toLocaleString()} eligible ${linePaint.preview.length === 1 ? "bead" : "beads"}`)}
+      </p>}
       <div className="native-canvas-scroll" role="region" aria-label="Design canvas"
-        aria-describedby={tool === "select" ? "native-motif-help" : "native-paint-help"} onScroll={scheduleMotifPreview}>
+        aria-describedby={tool === "select" ? "native-motif-help" : lineTool ? "native-line-paint-help" : "native-paint-help"}
+        onScroll={() => {
+          if (lineTool && canvas.current) linePaint.retargetHover(canvas.current);
+          else scheduleMotifPreview();
+        }}>
         <div className="native-canvas" ref={canvas} tabIndex={-1} data-cell-size={cellSize} data-tool={tool}
           style={{ "--slots-across": maxX - minX + 1, "--band-pitch": nativeBandPitch } as CSSProperties}
           onPointerDown={startCanvasGesture} onPointerMove={moveCanvasGesture} onPointerUp={releaseCanvasGesture}
           onPointerCancel={cancelCanvasPointer} onLostPointerCapture={cancelCanvasPointer}
+          onPointerLeave={lineTool ? linePaint.leaveHover : undefined}
           onKeyDown={moveFocus} onClick={activateSlot}
           onFocus={(event) => {
             if (event.target instanceof HTMLButtonElement && event.target.dataset.positionId) {
-              setFocusedId(event.target.dataset.positionId as PositionId);
+              const id = event.target.dataset.positionId as PositionId;
+              setFocusedId(id);
+              if (lineTool) linePaint.focus(event.target.matches(":focus-visible") ? id : undefined);
+            } else if (lineTool) {
+              linePaint.focus();
             }
           }}
           onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) cancelGesture();
+            if (!event.currentTarget.contains(event.relatedTarget)) {
+              if (lineTool) linePaint.focus();
+              cancelGesture();
+            }
           }}>
           {showCenterGuide && <span className="native-center-guide" aria-hidden="true" />}
           {bands.map((band) => (
             <NativeDisplayBand key={band.index} band={band} minX={minX}
               terminalId={geometry.terminalPlacement?.id} slotElements={slotElements} />
           ))}
+          {!!linePaint.preview?.length && <div className="native-line-preview" aria-hidden="true">
+            {linePaint.preview.map(({ id, x, bandIndex }) => (
+              <svg key={id} data-line-preview={id} className="native-line-outline"
+                style={{ "--line-x": x - minX, "--line-band": bandIndex } as CSSProperties}
+                viewBox={faceViewBox}>{lineOutlineHalo}{lineOutlineRing}</svg>
+            ))}
+          </div>}
           <canvas ref={motifPreview} className="native-motif-preview" aria-hidden="true" hidden />
         </div>
       </div>
@@ -1060,12 +1129,21 @@ const NativeDisplayBand = memo(function NativeDisplayBand({
 
 const { beadWidth, beadHeight } = defaultBeadFace;
 const { columnPitch, rowPitch, rotation, radius } = visualPreviewLayout;
-const face = <rect x={-beadWidth / 2} y={-beadHeight / 2} width={beadWidth} height={beadHeight}
-  rx={radius} transform={`rotate(${rotation})`} />;
+const faceViewBox = `${-columnPitch / 2} ${-rowPitch / 2} ${columnPitch} ${rowPitch}`;
+
+function faceRect(inset = 0, className?: string) {
+  return <rect className={className} x={inset - beadWidth / 2} y={inset - beadHeight / 2}
+    width={beadWidth - 2 * inset} height={beadHeight - 2 * inset}
+    rx={radius} transform={`rotate(${rotation})`} />;
+}
+
+const face = faceRect();
+const lineOutlineHalo = faceRect(1.5, "native-line-halo");
+const lineOutlineRing = faceRect(1.5, "native-line-ring");
 
 function renderFace(decoration?: ReactNode) {
   return (
-    <svg aria-hidden="true" viewBox={`${-columnPitch / 2} ${-rowPitch / 2} ${columnPitch} ${rowPitch}`}>
+    <svg aria-hidden="true" viewBox={faceViewBox}>
       {face}
       {decoration}
     </svg>
@@ -1075,8 +1153,7 @@ function renderFace(decoration?: ReactNode) {
 const skippedFace = renderFace();
 // Reuse the same SVG through paint and selection changes, including whole-pattern fills.
 const beadFace = renderFace(
-  <rect className="native-selection" x={1.5 - beadWidth / 2} y={1.5 - beadHeight / 2}
-    width={beadWidth - 3} height={beadHeight - 3} rx={radius} transform={`rotate(${rotation})`} />,
+  faceRect(1.5, "native-selection"),
 );
 
 function renderNativeSlot(

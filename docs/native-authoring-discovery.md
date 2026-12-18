@@ -56,6 +56,10 @@ One chronological history covers committed native Pattern edits. Each completed 
 
 Ordinary saves keep undo and redo and advance the saved baseline to the committed state captured by the save. Undo or redo to that baseline shows the Pattern as saved. A save failure preserves the working state and history. A late completion can update the initiating session's saved baseline when appropriate while preserving newer committed edits. A replaced session ignores the completion. Opening or reopening a Pattern, creating another Pattern, restoring a backup, or reloading starts an empty history. Visiting the Import workspace keeps the existing native session. Periodic autosave, manual Save availability, and Swatch save feedback are tracked separately. [Issue #59](https://github.com/bsul24/bead-chart-generator/issues/59)
 
+### Line painting
+
+Karli approved both line-painting tools in the prototype. Paint Row follows a Display Band and Paint Column follows a Display Column at the current Seam Offset. Both tools preview only eligible beads, preserving their colors until one undoable edit applies the active Swatch. [Issue #97](https://github.com/bsul24/bead-chart-generator/issues/97) · [Discovery decisions and acceptance scenarios](prototypes/native-line-painting.md)
+
 ## Subscription replacement roadmap
 
 Two independent discovery issues follow the pilot. Neither blocks acceptance.

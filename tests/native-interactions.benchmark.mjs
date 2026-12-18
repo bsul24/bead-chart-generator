@@ -108,6 +108,47 @@ async function clickConnectedFill(page) {
   return { clickToFrameMs, paintedPositions };
 }
 
+async function paintLine(page, tool, id, expected) {
+  await page.getByRole("button", { name: tool, exact: true }).click();
+  const slot = nativeSlot(page, id);
+  await slot.scrollIntoViewIfNeeded();
+  const point = await beadCenter(page, id);
+  assert.equal(await nativeHit(page, point), id);
+  await slot.evaluate(node => {
+    const selector = `[data-line-preview="${node.dataset.positionId}"]`;
+    node.addEventListener("pointermove", () => {
+      const startedAt = performance.now();
+      function sampleFrame() {
+        if (document.querySelector(selector)) {
+          window.linePreviewMs = performance.now() - startedAt;
+        } else {
+          requestAnimationFrame(sampleFrame);
+        }
+      }
+      requestAnimationFrame(sampleFrame);
+    }, { capture: true, once: true });
+  });
+  await page.mouse.move(...point);
+  const hoverToFrameMs = await (await page.waitForFunction(() => window.linePreviewMs)).jsonValue();
+  const preview = await page.locator("[data-line-preview]").evaluateAll(nodes =>
+    nodes.map(node => node.dataset.linePreview).sort());
+  assert.deepEqual(preview, [...expected].sort());
+  assert.equal(await nativeColor(page, id), "Unassigned");
+  const clickToFrameMs = await measureClick(page, id, "aria-description", "Bead Letter B");
+  await assertPaintedIds(page, expected);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await assertPaintedIds(page, []);
+  return { hoverToFrameMs: Number(hoverToFrameMs.toFixed(1)), clickToFrameMs, paintedPositions: expected.length };
+}
+
+async function paintRow(page) {
+  return paintLine(page, "Paint Row", "1:35", rectangle(1, 1, 1, 96));
+}
+
+async function paintColumn(page) {
+  return paintLine(page, "Paint Column", "1:35", rectangle(1, 35, 34, 1));
+}
+
 async function measureMotif(page, seed, expectedCount, checkSelection) {
   await page.getByRole("button", { name: "Select motif", exact: true }).click();
   await page.getByRole("group", { name: "Background Bead Letters" }).getByRole("checkbox", { name: "Bead Letter A" }).check();
@@ -301,7 +342,7 @@ async function runSample(browser, url, workload) {
 }
 
 const workloads = [
-  dragPaint, dragLinkedPaint, dragSeamOffset, clickConnectedFill, selectSmallMotif, selectLargeMotif,
+  dragPaint, dragLinkedPaint, dragSeamOffset, clickConnectedFill, paintRow, paintColumn, selectSmallMotif, selectLargeMotif,
   dragSmallMotif, dragLargeMotif, dragMultiSelectedMotifs,
 ];
 const requestedWorkloads = process.argv.slice(2);

@@ -51,7 +51,7 @@ function App() {
       </nav>
       {activeWorkspace === "import" && nativeWarning && <p role="alert" className="import-error">Native Pattern — {nativeWarning}</p>}
       <div hidden={activeWorkspace !== "import"}><PatternImportWorkspace /></div>
-      <div hidden={activeWorkspace !== "native"}><NativePatternWorkspace onWarning={setNativeWarning} /></div>
+      <div hidden={activeWorkspace !== "native"}><NativePatternWorkspace visible={activeWorkspace === "native"} onWarning={setNativeWarning} /></div>
     </main>
   );
 }

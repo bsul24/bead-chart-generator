@@ -42,6 +42,8 @@ export default function NativeHelp() {
               {" "}<b>Paint Swatch</b>. To recolor that letter everywhere, enter a new color and choose <b>Update Swatch</b>.</li>
             <li><b>Paint bead</b> by clicking or dragging. <b>Fill connected area</b> colors adjoining beads with
               the same letter or adjoining unassigned positions. <b>Fill all</b> recolors every bead. Skipped Stitches stay locked.</li>
+            <li>Use <b>Paint Row</b> or <b>Paint Column</b> to preview and paint a line at the current Seam Offset.
+              Both tools pass over Skipped Stitches and the Linked Color Group.</li>
             <li>Choose an <b>Indicator Bead Swatch</b> or paint a linked bead to recolor all Indicator Beads
               and every bead in the final Design Row together.</li>
             <li>Choose <b>Select motif</b>, then click a motif. Shift-click to add or remove one.
