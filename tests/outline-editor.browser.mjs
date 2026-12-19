@@ -1762,7 +1762,8 @@ test("touch line confirmation survives a pan, cancellation and saving, and expir
   await page.clock.install();
   await nativeButton(page, "Paint Row").click();
   const centerOf = async (id) => {
-    await nativeSlot(page, id).scrollIntoViewIfNeeded();
+    // A bead inside the scrollport can still be under the sticky row label.
+    await nativeSlot(page, id).evaluate(node => node.scrollIntoView({ block: "center", inline: "center" }));
     const center = await beadCenter(page, id);
     assert.equal(await nativeHit(page, center), id);
     return center;
