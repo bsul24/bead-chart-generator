@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Geometry and Side Crease prototype</title>
+<style>
+  :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #172632; background: #edf2f3; }
+  body { max-width: 86rem; margin: 0 auto; padding: 1.5rem; }
+  h1 { margin: 0; font-size: 1.75rem; }
+  p { margin: .4rem 0 1rem; }
+  .controls { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; align-items: end; margin: 1rem 0; }
+  .control { display: grid; gap: .25rem; }
+  select, input { font: inherit; }
+  select { max-width: 100%; padding: .35rem; background: white; border: 1px solid #71838c; border-radius: .25rem; }
+  input { accent-color: #135c6b; min-width: 12rem; }
+  input[type="checkbox"] { min-width: auto; }
+  .board { overflow: auto; border: 1px solid #a9b7bd; border-radius: .4rem; background: #fff; }
+  canvas { display: block; width: 100%; min-width: 42rem; }
+  .key { margin: .5rem 0; font-size: .9rem; }
+  .anchor { color: #87345d; font-weight: 700; }
+  .legend { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; }
+  .legend-line::before { content: ""; display: inline-block; width: 1.6rem; margin-right: .4rem; vertical-align: .2em; border-top: 2px solid; }
+  .legend-final::before { color: #005d70; }
+  .legend-taper::before { color: #87345d; border-top-style: dashed; }
+  details { margin-top: 1rem; }
+  img { display: block; max-width: 100%; margin-top: .5rem; }
+</style>
+</head>
+<body>
+<h1>Geometry and Side Crease prototype</h1>
+<p>Compare the candidate Side Creases and see where the Terminal Bead lands as Seam Offset changes.</p>
+<div class="controls">
+  <div class="control">
+    <label for="fixture">Reference</label>
+    <select id="fixture">
+      <option value="catMoon">Cat Moon · 95 × 38 · depth 4</option>
+      <option value="cheshire">Cheshire Cat · 95 × 38 · depth 4</option>
+      <option value="sky">Sky Draft · 95 × 38 · depth 5</option>
+      <option value="pilot">Pilot · 95 × 38 · depth 4</option>
+      <option value="foothills">The Foothills · 130 × 43 · depth 4</option>
+      <option value="test">130 × 43 test · depth 3</option>
+      <option value="testB">Earlier 95 × 12 · depth 4</option>
+      <option value="testC">Earlier 96 × 12 · depth 4</option>
+    </select>
+  </div>
+  <div class="control">
+    <label for="path">Guide path</label>
+    <select id="path">
+      <option value="both">Both candidate paths</option>
+      <option value="final">Hold final-row anchors through the body</option>
+      <option value="taper">Follow the middle gaps through the taper</option>
+    </select>
+  </div>
+  <div class="control">
+    <label for="cut">Seam Offset <output for="cut" id="offset">0</output></label>
+    <input id="cut" type="range" min="0" max="94" value="0">
+  </div>
+  <label><input id="highlight-terminal" type="checkbox" checked> Highlight Terminal Bead</label>
+</div>
+<p id="positions" class="key" aria-live="polite"></p>
+<div class="board">
+  <canvas id="board" role="img" aria-describedby="positions">Projected bead lattice and provisional Side Creases</canvas>
+</div>
+<div class="key legend" aria-label="Guide legend">
+  <span id="legend-final" class="legend-line legend-final">Final-row anchors projected through the body</span>
+  <span id="legend-taper" class="legend-line legend-taper">Middle gaps followed through the taper</span>
+  <span><span class="anchor">Circles</span> mark the shared final-row anchors.</span>
+</div>
+<details>
+  <summary>Compare Karli’s approximate Cat Moon markings</summary>
+  <img src="../examples/issue-90/cat-moon.png" alt="Private Cat Moon design with red lines near the centers of the taper clusters">
+</details>
+<script>
+  const screenshot = time => "Screenshot 2026-12-18 " + time + ".png";
+  // Shift samples within individual faces touched by the hand-drawn red marks.
+  const catMoonSampleOffsets = {
+    "1:40": -3, "2:40": 3, "3:85": 3, "5:40": -3, "6:85": 3, "8:40": -3, "9:85": 3,
+    "11:40": 3, "12:85": -3, "13:40": -3, "16:40": -3, "16:86": -3, "17:86": -3,
+    "18:39": -3, "18:86": -3, "19:87": 3, "20:87": 3, "21:39": 3, "23:39": -3,
+    "24:87": -3, "27:39": 3, "27:87": -3, "28:88": 3, "30:87": -3, "33:40": -3,
+    "33:87": -3, "36:40": -3, "36:87": -3, "37:41": 3,
+  };
+  const fixtures = {
+    catMoon: { width: 95, height: 38, depth: 4, reference: ["cat-moon.png", 42.4, 34.8, 2.13], sampleOffsets: catMoonSampleOffsets },
+    cheshire: { width: 95, height: 38, depth: 4, reference: [screenshot("173918"), 53.9, 27.6, 2.19] },
+    sky: { width: 95, height: 38, depth: 5, reference: [screenshot("172022"), 59, 29, 2.13] },
+    pilot: { width: 95, height: 38, depth: 4 },
+    foothills: { width: 130, height: 43, depth: 4, reference: [screenshot("170727"), 35.7, 37.3, 2.16] },
+    test: { width: 130, height: 43, depth: 3, reference: [screenshot("171031"), 56.3, 27.7, 2.13] },
+    testB: { width: 95, height: 12, depth: 4 },
+    testC: { width: 96, height: 12, depth: 4 },
+  };
+
+  function regularSlots(width, row) {
+    return width + Number(row % 3 === 1);
+  }
+
+  function middleGaps({ width, height, depth }, row) {
+    let right = regularSlots(width, height) - depth - (depth + 1);
+    for (let later = row + 1; later <= height; later++) {
+      if (later % 3 !== 1) right++;
+    }
+    return [right - Math.ceil(width / 2), right];
+  }
+
+  function creaseSlots(fixture, row) {
+    const level = row - (fixture.height - fixture.depth);
+    return middleGaps(fixture, row).map(start => start + (level - 1) / 2);
+  }
+
+  function project(width, row, slot, cut) {
+    const wrapped = cut > 0 && slot <= cut + 0.5;
+    const band = row - 1 + Number(wrapped);
+    const phase = band % 3;
+    const wrap = wrapped ? width + Number(phase === 0) : 0;
+    return { x: slot - 1 - cut + wrap + phase / 3, y: band, wrapped };
+  }
+
+  function terminalGeometry({ width, height }, cut) {
+    const lastSlot = regularSlots(width, height);
+    const position = project(width, height + 1, lastSlot, cut);
+    const firstWrapped = project(width, height, 1, cut);
+    // A compensated final row puts its terminal at the first wrapped center.
+    // Reserve the terminal's column and move the wrapped run as a unit.
+    const wrappedShift = firstWrapped.wrapped ? Math.max(0, position.x + 1 - firstWrapped.x) : 0;
+    return { lastSlot, position, wrappedShift };
+  }
+
+  const pitch = 14;
+  const rowPitch = pitch * 1.1;
+  const margin = 15;
+  const colors = { bead: "#acd2da", edge: "#507782", indicator: "#6299aa", gap: "#e5ecee" };
+  const guideStyles = { final: { color: "#005d70", dash: [] }, taper: { color: "#87345d", dash: [5, 4] } };
+  const fixtureInput = document.querySelector("#fixture");
+  const pathInput = document.querySelector("#path");
+  const cutInput = document.querySelector("#cut");
+  const highlightTerminal = document.querySelector("#highlight-terminal");
+  const status = document.querySelector("#positions");
+  const canvas = document.querySelector("#board");
+  const ctx = canvas.getContext("2d");
+
+  for (const fixture of Object.values(fixtures)) {
+    if (!fixture.reference) continue;
+    const [file] = fixture.reference;
+    fixture.image = new Image();
+    fixture.image.onload = () => render();
+    fixture.image.src = "../examples/issue-90/" + file;
+  }
+
+  function drawBead(fixture, row, slot, point, role) {
+    ctx.save();
+    ctx.translate(margin + point.x * pitch, margin + point.y * rowPitch);
+    ctx.rotate(31.2 * Math.PI / 180);
+    ctx.fillStyle = colors[role];
+    ctx.fillRect(-5.3, -8, 10.6, 16);
+    if (role !== "gap" && fixture.image?.naturalWidth) {
+      const [, firstX, firstY, drift] = fixture.reference;
+      const x = firstX + 4.8 * ((row - 1) % 3) - drift * Math.floor((row - 1) / 3) + (slot - 1) * 16.546;
+      const y = firstY + (row - 1) * 19.67;
+      const sampleOffset = fixture.sampleOffsets?.[row + ":" + slot] ?? 0;
+      ctx.drawImage(fixture.image, Math.round(x) + sampleOffset, Math.round(y), 1, 1, -5.3, -8, 10.6, 16);
+    }
+    ctx.strokeStyle = role === "gap" ? "#d7e0e3" : colors.edge;
+    ctx.lineWidth = .75;
+    ctx.strokeRect(-5.3, -8, 10.6, 16);
+    ctx.restore();
+  }
+
+  function drawGuide(points, { color, dash }) {
+    ctx.beginPath();
+    let previous;
+    for (const point of points) {
+      const position = [margin + point.x * pitch, margin + point.y * rowPitch];
+      if (!previous || previous.wrapped !== point.wrapped) ctx.moveTo(...position);
+      else ctx.lineTo(...position);
+      previous = point;
+    }
+    ctx.setLineDash(dash);
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  function drawAnchor(point) {
+    ctx.beginPath();
+    ctx.arc(margin + point.x * pitch, margin + point.y * rowPitch, 5, 0, Math.PI * 2);
+    ctx.fillStyle = "#fff";
+    ctx.fill();
+    ctx.strokeStyle = guideStyles.taper.color;
+    ctx.stroke();
+  }
+
+  function drawTerminal(fixture, terminal) {
+    const { position, lastSlot } = terminal;
+    drawBead(fixture, fixture.height, lastSlot, position, "indicator");
+    if (!highlightTerminal.checked) return;
+    ctx.save();
+    ctx.translate(margin + position.x * pitch, margin + position.y * rowPitch);
+    ctx.rotate(31.2 * Math.PI / 180);
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(-6.7, -9.4, 13.4, 18.8);
+    ctx.strokeStyle = "#87345d";
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(-6.7, -9.4, 13.4, 18.8);
+    ctx.restore();
+  }
+
+  function render() {
+    const fixture = fixtures[fixtureInput.value];
+    const { width, height, depth } = fixture;
+    const cut = Number(cutInput.value);
+    const firstTaper = height - depth + 1;
+    const anchors = creaseSlots(fixture, height);
+    const terminal = terminalGeometry(fixture, cut);
+    const paths = pathInput.value === "both" ? ["final", "taper"] : [pathInput.value];
+    const guideRows = Object.fromEntries(paths.map(path => [path, [[], []]]));
+    canvas.width = Math.ceil(2 * margin + (width + 1) * pitch);
+    canvas.height = Math.ceil(2 * margin + height * rowPitch);
+    document.querySelector("#offset").value = cut;
+    for (const path of Object.keys(guideStyles)) {
+      document.querySelector("#legend-" + path).hidden = !paths.includes(path);
+    }
+    const source = fixture.image?.naturalWidth ? "Reference colors" : "Synthetic lattice";
+    status.textContent = "Final-row anchor slots " + anchors.join(" and ") + " · " + source +
+      " · Terminal Bead " + height + ":" + (terminal.lastSlot + 1) + " follows " + height + ":" + terminal.lastSlot + " in Stringing Order";
+
+    function projectWithTerminal(row, slot) {
+      const point = project(width, row, slot, cut);
+      if (row === height && point.wrapped) point.x += terminal.wrappedShift;
+      return point;
+    }
+
+    for (let row = 1; row <= height; row++) {
+      const level = row - firstTaper + 1;
+      const gaps = new Set();
+      if (level > 0) {
+        for (const middle of middleGaps(fixture, row)) {
+          for (const start of [middle - depth - 1, middle, middle + depth + 1]) {
+            for (let offset = 0; offset < level; offset++) gaps.add(start + offset);
+          }
+        }
+      }
+      for (let slot = 1; slot <= regularSlots(width, row); slot++) {
+        const role = gaps.has(slot) ? "gap" : gaps.has(slot - 1) || gaps.has(slot + 1) ? "indicator" : "bead";
+        drawBead(fixture, row, slot, projectWithTerminal(row, slot), role);
+      }
+      for (const path of paths) {
+        const slots = path === "final" ? anchors : creaseSlots(fixture, Math.max(row, firstTaper));
+        for (const [i, slot] of slots.entries()) {
+          guideRows[path][i].push(projectWithTerminal(row, slot));
+        }
+      }
+    }
+    for (const path of paths) {
+      for (const points of guideRows[path]) drawGuide(points, guideStyles[path]);
+    }
+    for (const slot of anchors) drawAnchor(projectWithTerminal(height, slot));
+    drawTerminal(fixture, terminal);
+  }
+
+  fixtureInput.addEventListener("change", () => {
+    cutInput.value = "0";
+    cutInput.max = fixtures[fixtureInput.value].width - 1;
+    render();
+  });
+  pathInput.addEventListener("change", render);
+  cutInput.addEventListener("input", render);
+  highlightTerminal.addEventListener("change", render);
+  render();
+</script>
+</body>
+</html>

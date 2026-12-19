@@ -32,7 +32,7 @@ A vertical strip one bead pitch wide in the Designer at the current **Seam Offse
 One extra bead in every third **Design Row**, starting with Row 1, to keep the motif aligned as the work spirals.
 
 **Terminal Bead**
-The last bead strung in **Design Row** 38 of the native pilot, with explicit placement one lattice band below the regular bottom edge in the unshifted view. It is an ordinary bead in the **Linked Color Group**.
+A separate physical bead that finishes the final **Design Row** in **Stringing Order**. It belongs to the **Linked Color Group**.
 
 **Unassigned Bead Position**
 A paintable position in a **Design Row** that has no bead color assigned.
@@ -60,6 +60,12 @@ An optional chart cue that isolates and highlights the bead at the last stitch o
 
 **Seam Offset**
 A shift of the editing view around the **Pattern**’s circumference to work across the seam while preserving bead placement and **Stringing Order**.
+
+**Side Crease**
+One of the two folds at the physical sides of the finished bag when it lies flat.
+
+**Taper Depth**
+The number of **Design Rows** that form the tapered bottom of a **Pattern**.
 
 **Stringing Section**
 A batch of consecutive **Crochet Rows** that the customer pre-strings together before crocheting that part of the pattern.
