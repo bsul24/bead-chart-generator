@@ -64,12 +64,155 @@ Karli approved both line-painting tools in the prototype. Paint Row follows a Di
 
 Two independent discovery issues follow the pilot. Neither blocks acceptance.
 
-- [#90](https://github.com/bsul24/bead-chart-generator/issues/90) explores configurable Pattern dimensions, generalized taper geometry and resizing existing Patterns, including what happens to existing motifs.
+- [#90](https://github.com/bsul24/bead-chart-generator/issues/90) completed discovery for configurable Pattern creation. Detailed resize mapping is deferred. [Discovery decisions and implementation handoff](#configurable-creation-discovery-outcome)
 - [#91](https://github.com/bsul24/bead-chart-generator/issues/91) explores an interactive Stringer. Karli wants to mark Bead Groups and Crochet Rows complete, save progress automatically per Pattern, reliably resume after reopening, and distinguish completed groups with a cue that leaves bead color visible. Both imported and native Patterns can supply ordered Bead Groups. The Stringer spec should address progress when instructions change so a completion cue cannot be carried over to a different group by accident.
 
 Keep estimated finished dimensions as a lower-priority design aid. The Cat Moon editable transfer trial can proceed independently. Both inform subscription replacement alongside the native authoring pilot and the interactive Stringer.
 
+## Issue 90 configurable Pattern creation and resize
+
+Configurable creation comes first. Karli approved configurable width and Design Row count for 8/0 beads with Taper Depths three through five. Untapered Patterns and size estimates are deferred. Karli varies Taper Depth even between bags of the same width and height. She primarily uses depths three and four and occasionally uses five. Her next Pattern uses 130 stitches around, 43 Design Rows, 8/0 beads, and a Taper Depth of four. The private reference settings show the bottom enabled and report 325 mm circumference and 103 mm height. These are reference estimates for this case. Karli's actual stringing and crochet practice governs geometry when the reference editor and exports disagree. [Issue #90](https://github.com/bsul24/bead-chart-generator/issues/90) · [Explicit saved geometry](adr/0003-preserve-explicit-native-pattern-geometry.md)
+
+Both width-130 references show Spiral Compensation in Row 43. Karli approved a separate Terminal Bead in Stringing Order immediately after the last regular bead, sharing the final-row Swatch and displayed one band below the last regular bead. This also applies to compensated final rows. At width 130 the compensation occupies slot 131 and the separate Terminal Bead occupies slot 132, with lattice placement in Row 44 at column 131. The current backup reader caps the row at 131 slots and fixes the terminal to 131 at that width. [Reference comparison](#issue-90-reference-comparison) · [Backup geometry validation](../src/lib/native-pattern-library.ts)
+
+The geometry prototype applies the placement at every Seam Offset. When the compensated final row wraps, the first wrapped position projects to the same center as the terminal. The prototype holds the terminal below its preceding bead and shifts the wrapped run one display column. The shift keeps the wrapped positions together and changes only their display coordinates. [Geometry and Side Crease prototype](prototypes/issue-90-side-creases.html)
+
+Resize should preserve motif placement relative to the bag's Side Creases where possible. A height change adds or removes rows at the bottom. Taper changes can remove painted assignments, which Karli can adjust afterward. Show the assignments that would be lost before asking for confirmation. Applying the resize creates a separately named Pattern and keeps the original available.
+
+Karli's central motif on the finished Cat Moon bag was off-center. In the private Cat Moon design image, two hand-marked red lines approximate the Side Creases and pass through the two taper clusters. The discovery compared candidate crease placements against those marks. The preferred rule remains provisional for the Designer guidelines in [#105](https://github.com/bsul24/bead-chart-generator/issues/105). Further investigation of physical alignment is deferred.
+
+One hypothesis anchors each Side Crease at the middle decrease of its taper cluster and traces it into the body along the crochet structure. The pilot's left middle Skipped Stitch group centers alternate between Slot 40 and halfway between Slots 39 and 40. The right group follows the equivalent pattern 48 slots away. Test which stitch boundaries the folds follow on the finished bag, then check whether changing only Taper Depth moves either crease. [Pilot taper positions](pilot-pattern-geometry.md#regular-lattice-and-positional-evidence)
+
+### Issue 90 reference comparison
+
+Both reference Patterns use 130 stitches around, 43 Design Rows, and 8/0 beads. The depth-four Pattern and depth-three test both report 325 mm circumference and 103 mm height. Trace the regular lattice by sampling the center of each face from the left of its Design Row. The full traces contain 60 and 36 Skipped Stitches respectively. The color totals of the remaining positions match each PDF's Stringing Order for every Bead Letter.
+
+| Taper Depth | Design Row | Regular slots | Left Skipped Stitches | Right Skipped Stitches | Beads in Stringing Order |
+| --- | ---: | ---: | --- | --- | ---: |
+| 4 | 40 | 131 | 54, 59, 64 | 119, 124, 129 | 125 |
+| 4 | 41 | 130 | 53–54, 58–59, 63–64 | 118–119, 123–124, 128–129 | 118 |
+| 4 | 42 | 130 | 52–54, 57–59, 62–64 | 117–119, 122–124, 127–129 | 112 |
+| 4 | 43 | 131 | 52–55, 57–60, 62–65 | 117–120, 122–125, 127–130 | 107 |
+| 3 | 41 | 130 | 56, 60, 64 | 121, 125, 129 | 124 |
+| 3 | 42 | 130 | 55–56, 59–60, 63–64 | 120–121, 124–125, 128–129 | 118 |
+| 3 | 43 | 131 | 55–57, 59–61, 63–65 | 120–122, 124–126, 128–130 | 113 |
+
+Sky Draft uses 95 stitches around, 38 Design Rows, 8/0 beads, and a Taper Depth of five. The reference reports 238 mm circumference and 91 mm height. The trace confirms 90 Skipped Stitches and matches all 38 expanded color sequences in the PDF.
+
+| Design Row | Regular slots | Left Skipped Stitches | Right Skipped Stitches | Beads in Stringing Order |
+| ---: | ---: | --- | --- | ---: |
+| 34 | 96 | 33, 39, 45 | 81, 87, 93 | 90 |
+| 35 | 95 | 32–33, 38–39, 44–45 | 80–81, 86–87, 92–93 | 83 |
+| 36 | 95 | 31–33, 37–39, 43–45 | 79–81, 85–87, 91–93 | 77 |
+| 37 | 96 | 31–34, 37–40, 43–46 | 79–82, 85–88, 91–94 | 72 |
+| 38 | 95 | 30–34, 36–40, 42–46 | 78–82, 84–88, 90–94 | 65 |
+
+**Candidate taper rule.** In the final Design Row, leave the last regular slot paintable and end the rightmost gap immediately before it. Use three gaps per cluster, with gap starts `Taper Depth + 1` slots apart. The corresponding starts in the two clusters are `ceil(stitches around / 2)` slots apart. In taper row `j` counted from one, make each gap `j` slots wide. Work backward from the final row by shifting all starts one slot right for each later row that lacks Spiral Compensation. Equivalently, moving down a row adds one slot to the right of each gap when the destination row has Spiral Compensation and one to the left otherwise. This reconstructs all traced gaps in the six fixtures at widths 95, 96 and 130 and depths three, four and five. Additional depths, smaller widths where clusters can meet, and an untapered bottom still need independent evidence. [Earlier geometry traces](prototypes/native-authoring-geometry.md#test-c) · [Pilot taper trace](pilot-pattern-geometry.md#regular-lattice-and-positional-evidence)
+
+**Final Stringing Order.** In both PDFs, the last heading is Section 42. That line begins with the single-color run corresponding to Design Row 43, followed by the runs corresponding to Design Row 42. At depth four it reads `107K | 50B 6K 50B 6K`. At depth three it reads `113A | 53C 6A 53C 6A`. The width-95 depth-five PDF prints `65B | 29A 6B 30A 6B 1A` under Section 37. The bar marks the row boundary inferred from the geometry. Karli follows that row order and adds one Terminal Bead manually. Sky Draft shows a separate final-row-colored glyph roughly 0.30 bead pitch right and one band below its last regular bead, matching the pilot placement. Both width-130 screenshots show only the regular lattice.
+
+| Taper Depth | Regular beads in export | Shopping List | With one Terminal Bead | Shopping List minus physical total |
+| --- | ---: | ---: | ---: | ---: |
+| 4 | 5,545 | 5,547 | 5,546 | +1 |
+| 3 | 5,569 | 5,569 | 5,570 | −1 |
+| 5 | 3,533 | 3,534 | 3,534 | 0 |
+
+At depth four, the Shopping List shows 211 of K against 209 in the export. One of the two extra counts is consistent with the confirmed Terminal Bead if it uses the final-row Swatch. The second remains unexplained. At depth three, the Shopping List matches the regular lattice only. At depth five, it shows 210 of B against 209 in the export, consistent with the visible terminal glyph and Karli's practice.
+
+**Side Crease test.** If the middle gap of each final-row cluster anchors its Side Crease, depth four predicts Slot 58.5 and Slot 123.5, halfway between adjacent slot centers. Depth three predicts Slot 60 and Slot 125, at slot centers. Slot numbers refer to the canonical row with zero Seam Offset. The predicted shift is 1.5 slot pitches for both folds at the same width and height. A physical comparison at these two depths can distinguish that hypothesis from creases that stay fixed relative to the body or seam. Identify the neighboring retained stitches on the finished bag to test how the line continues into the body. Seam Offset then projects the established boundaries without changing which stitches they pass between or through.
+
+The same comparison at 95 × 38 predicts Slots 39.5 and 87.5 for the depth-four pilot and Slots 38 and 86 for Sky Draft. The [local Side Crease prototype](prototypes/issue-90-side-creases.html) compares the six taper fixtures plus the actual Cat Moon and Cheshire Cat designs. It shows both candidate paths together by default, with either path available on its own. One projects the final-row anchor back through all rows. The other connects the taper's successive middle-gap centers and projects the first taper anchor into the body. Cat Moon and Cheshire Cat both trace to the 95 × 38, depth-four regular geometry, including the same 60 Skipped Stitch positions as the pilot. Both designs use their sampled reference colors and support Seam Offset. Cat Moon's hand-drawn marks remain available for comparison with the overlay.
+
+After reviewing both designs, Karli preferred following the middle gaps through each taper cluster. Connect the centers of successive middle gaps and project the first taper-row anchor through the body. Use the current Seam Offset to display the resulting paths. This is the preferred provisional rule for #105. Exact physical alignment remains open, and configurable Pattern creation proceeds independently. [Guide issue and review outcome](https://github.com/bsul24/bead-chart-generator/issues/105#preferred-provisional-rule)
+
+### Creation limits and larger Visual Previews
+
+For width W, Taper Depth D, and C equal to one when the final Design Row has Spiral Compensation and zero otherwise, the leftmost final-row gap starts at floor(W / 2) + C − 3D − 2. Require that slot to be at least two so the gap has a physical bead before it. The placement then leaves at least one bead between adjacent gaps and between the two clusters, and one regular bead after the rightmost gap. Require at least D + 1 Design Rows to leave one intact Design Row above the taper. Validate width, Design Row count, and Taper Depth together because changing the height can change the final compensation phase and the minimum width. At Taper Depth five, 36 × 7 fits and 36 × 6 fails the width check. Increasing the width to 38 makes 38 × 6 valid. A height of five fails the intact-row check at either width.
+
+| Taper Depth | Minimum even / odd width with final-row compensation | Minimum even / odd width without final-row compensation |
+| --- | --- | --- |
+| 3 | 24 / 25 | 26 / 27 |
+| 4 | 30 / 31 | 32 / 33 |
+| 5 | 36 / 37 | 38 / 39 |
+
+A sweep of 46,200 configurations covered widths 1–200, all heights from the chosen depth through 80, all three compensation phases, and all three approved depths. Direct checks of every generated gap agreed with the width constraint. These are geometry checks. Establish the upper creation limits through representative editor and export tests. Include the smallest valid configuration and the first invalid width at each phase, the rejection of a Pattern with no intact rows, and the first compensated terminal at a width where the final lattice extends beyond the body.
+
+Karli approved growing the SVG frame with the Pattern while preserving bead proportions and ruler spacing. A private review export from the traced 130 × 43 depth-four Pattern uses a 1350 × 675 viewBox and includes 5,546 faces in Pattern order, including the Terminal Bead. The prototype renderer produced a byte-identical 95 × 38 pilot SVG. The 130 × 43 SVG rendered in Chromium at a 10.5-inch CSS width, with no clipped bead or glyph bounds and the bottom ruler ending at regular slot 131. Karli verified the 130 × 43 Foothills SVG in Canva and approved its appearance.
+
+#### Editor reconnaissance
+
+A local Chromium smoke check used synthetic version-one backups with explicit taper geometry. Each case restored, applied Fill all, changed to the midpoint Seam Offset, painted one bead, and undid that edit. One development-mode sample per size measured wall time through the observed UI result. The backup format used here omits the Terminal Bead. These samples exercise the current editor through restore and do not establish production creation or export limits.
+
+| Width × Design Rows | Taper Depth | Restore (ms) | Fill all (ms) | Seam Offset (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 24 × 4 | 3 | 116 | 68 | 21 |
+| 95 × 38 | 5 | 1,103 | 627 | 562 |
+| 130 × 43 | 4 | 827 | 945 | 359 |
+| 160 × 50 | 5 | 1,124 | 903 | 743 |
+| 200 × 80 | 5 | 3,032 | 2,848 | 1,437 |
+
+The 200 × 80 blank backup was about 738 kB. Before choosing an upper limit, repeat the interaction benchmark in a production build with actual generated geometry including the Terminal Bead. Test a wide and a tall Pattern with similar position counts, plus the proposed boundary and the next larger case. Check paint and Seam Offset response, Fill all and Undo, saving alongside existing Patterns, reopening the backup, and both artwork exports. Use an explicit upper bound only where those checks expose a limit.
+
+#### Production-build comparison
+
+The required baseline is 130 × 43. Karli prioritized responsive paint and Seam Offset over maximum dimensions and accepts brief waits for Fill all and export. A disposable production build at the discovery base generalized the backup reader, terminal display fit, and SVG frame for the experiment. The test opened generated geometry via backup restore and ran the editor and export entry points. Production creation controls still need implementation.
+
+Headless Chromium ran at 1920 × 1080 on an Intel Core i7-8700K under WSL2 using Node 24.18.0 and Vite 8.3.8. Each fixture had the approved Terminal Bead and a synthetic two-color pattern. Each run measured three clicks from pointerdown to the observed color change, a 16-step mouse drag of the Seam Offset slider through the last frame, and the wall time for Fill all and the downloads. The timings include browser scheduling and, for Fill all and exports, automation overhead.
+
+| Width × Design Rows | Taper Depth | Stored positions | Paint (ms) | Seam Offset drag p95 frame gap (ms) | Fill all (ms) | Visual Preview SVG / Chart ZIP (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 95 × 38 | 4 | 3,624 | 14–22 | 50 | 162 | 310 / 418 |
+| 130 × 43 | 4 | 5,606 | 21–34 | 150–167 | 217–244 | 311–455 / 271–422 |
+| 160 × 34 | 4 | 5,453 | 20–30 | 100–150 | 224–229 | 243–427 / 255–361 |
+| 100 × 56 | 4 | 5,620 | 23–41 | 83 | 219–262 | 344–468 / 312–441 |
+| 180 × 46 | 5 | 8,297 | 26–47 | 217 | 391 | 434 / 345 |
+| 105 × 79 | 5 | 8,323 | 28–48 | 217 | 323 | 534 / 413 |
+| 220 × 49 | 5 | 10,798 | 31–53 | 200–267 | 419–422 | SVG size rejection / 642 |
+
+The baseline, both comparable shapes, and the 220 × 49 boundary probe ran twice. The pilot, 180 × 46 and 105 × 79 ran once. Each case preserved the expected paint through Fill all and Undo, saved beside other Patterns, exported an editable backup with identical geometry and Terminal Bead placement, and reopened after a page reload. The successful Visual Preview downloads contained exactly one face per paintable position including the terminal. The Chart ZIPs contained 4–11 SVG entries as expected for their section sizes. The baseline SVG was 1.70 MB and both 8,300-position samples were about 2.52 MB. At 220 × 49 the Visual Preview exceeded the existing 3,000,000-byte per-SVG limit. The Stringing Chart ZIP still downloaded and contained seven SVG entries.
+
+The baseline's Seam Offset p95 was around three times the pilot's sample. The wider and taller cases with similar position counts produced different frame gaps. Use the normal interaction benchmark to profile and improve Seam Offset, then retest the baseline and paired shapes before setting a first-release upper limit.
+
+#### Live Seam Offset prototype
+
+Karli approved skipping intermediate offsets during a fast drag. The canvas must update during the drag, hit testing must use the displayed projection, and release must apply the exact offset. The prototype keeps a single pending animation frame and takes the latest requested slider value when it runs. It updates the rendered slots, displayed offset, and hit-test projection together. Release cancels any queued frame and applies the last value synchronously. Keyboard changes use the existing immediate path.
+
+| Event | Observed result |
+| --- | --- |
+| Multiple inputs before a frame | The slider accepts the input, and the next canvas frame uses the latest offset. Bead assignments and Stringing Order remain unchanged. |
+| Release before the queued frame | The exact final offset becomes the displayed and hit-test projection. The older frame cannot overwrite it. |
+| Cancel pointer contact or blur the window | Settle at the last requested offset and clear the drag. |
+| Edit after release | The visible wrapped bead, unwrapped bead, and Terminal Bead resolve to their canonical Position IDs and can be painted and undone. |
+
+The disposable production builds use the same generalized geometry and the comparison's Chromium 156, viewport, and machine. Each row below reports two 16-move drag samples per variant. The first animation-frame variant keeps the existing moving-run layer promotion. The preferred variant also removes that promotion during the drag. A separate stable-DOM trial kept the bead elements mounted and applied per-slot CSS positioning. It slowed the pilot to 233–300 ms and the baseline to 533–733 ms p95 and was dropped.
+
+| Width × Design Rows | Existing drag p95 (ms) | Coalesced p95 (ms) | Coalesced without layer promotion p95 (ms) |
+| --- | ---: | ---: | ---: |
+| 95 × 38 | 50–233 | 50 | 33 |
+| 130 × 43 | 150–233 | 67–100 | 83 |
+| 160 × 34 | 100–133 | 67–117 | 67–83 |
+| 100 × 56 | 100 | 83 | 50–67 |
+
+All 16 measured pointer moves arrived in each sample. The drag showed intermediate offsets and reached the exact slider endpoint. Post-release paint and Undo checks passed for the wrapped, unwrapped, and Terminal Bead positions. A separate burst check sent 24 inputs in three groups and observed the canvas at offsets 40, 80, and 120. The center hit agreed with the displayed bead at each check. Arrow key, pointer cancellation, blur, and stale-frame checks also passed. A one-run comparison with the repository's 94-move workload delivered all moves in both variants. The pilot p95 fell from 50 to 33 ms and 130 × 43 fell from 100 to 83 ms. The 130 × 43 drag still took about 9.2 seconds in the paced harness in both variants. These frame gaps leave visible stalls at the required baseline. Keep the upper creation limit open.
+
+### Configurable creation discovery outcome
+
+- **Creation.** Implement configurable width and Design Row count for 8/0 beads and Taper Depths three through five. Validate the three fields together and preserve explicit geometry on save and reopen. Use the taper rule supported by the six traced fixtures as the implementation starting point. The required baseline is 130 × 43 at Taper Depth four, with a separate Terminal Bead after the compensated final row and the Canva-approved Visual Preview proportions. [Creation decisions](#issue-90-configurable-pattern-creation-and-resize) · [Geometry and dimension validation](#creation-limits-and-larger-visual-previews)
+- **Seam Offset.** Implement the interaction improvement in a separate ticket. Creation and Seam Offset implementation can proceed in parallel. Release requires a production walkthrough at 130 × 43 with visible updates during a drag, hit testing against the displayed projection, exact release, and successful paint and Undo afterward. Compare before and after with the interaction benchmark. Use the walkthrough to judge responsiveness. [Prototype evidence](#live-seam-offset-prototype) · [Benchmark](interaction-benchmark.md)
+- **Upper creation limits.** Choose the first-release limit during implementation verification after creation and Seam Offset work are available together. Recheck the required baseline, wider and taller Patterns with similar position counts, and the proposed boundary and next larger case. Check paint, Seam Offset, Fill all and Undo, save and backup reopen, and both artwork exports. Check the generated Visual Preview SVG against the existing 3,000,000-byte ceiling separately from editor responsiveness. Keep configurable creation unavailable in production until [#108](https://github.com/bsul24/bead-chart-generator/issues/108) verifies the integrated workflow and enables it. [Production comparison](#production-build-comparison)
+- **Deferred.** Detailed resize mapping and further Side Crease discovery. The resize direction remains a separately named Pattern, with the original retained and an advance disclosure of lost assignments. The provisional guide rule and its physical verification are tracked in [#105](https://github.com/bsul24/bead-chart-generator/issues/105#preferred-provisional-rule).
+
+### Discovery checkpoint
+
+Base `f3352df72b5318700edd9912976ac74e22c85e25` on `docs/issue-90-discovery`. The glossary, this document, and the [geometry prototype](prototypes/issue-90-side-creases.html) are uncommitted for review. The prototype draws a synthetic lattice and loads optional reference colors from the Git-ignored `docs/examples/issue-90/` directory. Private artwork, the preferred Seam Offset patch, raw results, and harnesses are preserved locally under that directory. The patch and logs were checked against the disposable build and original output. See the [GitHub discovery resolution](https://github.com/bsul24/bead-chart-generator/issues/90#issuecomment-7874075386).
+
+- **Approved.** [Configurable creation discovery outcome](#configurable-creation-discovery-outcome).
+- **Last verification.** The [taper rule](#issue-90-reference-comparison) matched all six traced fixtures. The preferred coalesced drag superseded the slower stable-DOM trial and passed burst, exact-release, and hit-target checks. Its 94-move baseline comparison improved from 100 to 83 ms p95 frame gaps, with visible stalls remaining. [Measurements and correctness checks](#live-seam-offset-prototype)
+- **Implementation handoff.** [#106](https://github.com/bsul24/bead-chart-generator/issues/106) implements configurable creation. [#107](https://github.com/bsul24/bead-chart-generator/issues/107) profiles and improves Seam Offset at the required baseline. Both can start independently. [#108](https://github.com/bsul24/bead-chart-generator/issues/108) waits for both, verifies the integrated release and size boundary, and owns production availability.
+
 ## Working hypotheses and open decisions
+
+The first two bullets reflect pilot-era geometry evidence. See the [#90 reference comparison](#issue-90-reference-comparison) for the later taper rule and traces.
 
 - The observed row counts fit a model that removes 6, 12, 18, and 24 beads in successive bottom rows after spiral compensation. The last four rows in Test B and the older 38-row references fit this calculation despite different spiral phases. Karli describes three pairs of Indicator Beads at each of two corners per bottom row, with a Skipped Stitch between each pair. Counts alone cannot identify the corner anchors, exact positions, or how the row turns at the seam.
 - The two tapered fixtures establish the exact gaps at widths 95 and 96 for the tested height, depth, and Spiral Compensation phase. Absolute anchor placement and gap widening at other depths and phases remain open. Test B shows vertical displacement where the editor view wraps. The required seam editing behavior depends on Karli's pilot task.
